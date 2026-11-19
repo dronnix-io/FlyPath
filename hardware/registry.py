@@ -56,17 +56,15 @@ def _build(name, entry):
             f'Drone "{name}": need 0 < min_speed_ms <= max_speed_ms '
             f'(got min={min_speed}, max={max_speed})')
 
-    camera = Camera(
-        sensor_width_mm=float(cam['sensor_width_mm']),
-        sensor_height_mm=float(cam['sensor_height_mm']),
-        focal_length_mm=float(cam['focal_length_mm']),
-        image_width_px=int(cam['image_width_px']),
-        image_height_px=int(cam['image_height_px']),
-        min_shoot_interval_s=float(cam.get('min_shoot_interval_s', 2.0)),
-        payload_enum=int(cam.get('payload_enum', 0)),
-        payload_sub_enum=int(cam.get('payload_sub_enum', 0)),
-        payload_position_index=int(cam.get('payload_position_index', 0)),
-    )
+    camera = _camera(cam)
+    # Multi-sensor drones list each capture option; the first is the default
+    # camera, so `camera` always matches sensors[0].
+    raw_sensors = entry.get('sensors', ())
+    for index, raw in enumerate(raw_sensors):
+        _require(name, f'sensors[{index}]', raw, _REQUIRED_CAMERA + ('name', 'code'))
+    sensors = tuple(_camera(s) for s in raw_sensors)
+    if sensors:
+        camera = sensors[0]
     return Drone(
         name=name,
         category=category,
@@ -84,6 +82,26 @@ def _build(name, entry):
         signal_range_km=(float(aircraft['signal_range_km'])
                          if 'signal_range_km' in aircraft else None),
         website_code=entry.get('website_code') or None,
+        sensors=sensors,
+    )
+
+
+def _camera(cam):
+    """One Camera (or sensor) from its raw JSON fields."""
+    return Camera(
+        sensor_width_mm=float(cam['sensor_width_mm']),
+        sensor_height_mm=float(cam['sensor_height_mm']),
+        focal_length_mm=float(cam['focal_length_mm']),
+        image_width_px=int(cam['image_width_px']),
+        image_height_px=int(cam['image_height_px']),
+        min_shoot_interval_s=float(cam.get('min_shoot_interval_s', 2.0)),
+        payload_enum=int(cam.get('payload_enum', 0)),
+        payload_sub_enum=int(cam.get('payload_sub_enum', 0)),
+        payload_position_index=int(cam.get('payload_position_index', 0)),
+        name=cam.get('name', 'Wide'),
+        max_speed_ms=(float(cam['max_speed_ms']) if 'max_speed_ms' in cam else None),
+        image_format=cam.get('image_format', 'visable'),
+        code=cam.get('code') or None,
     )
 
 

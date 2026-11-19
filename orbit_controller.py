@@ -412,8 +412,8 @@ class OrbitMixin:
         self._pathRow.setVisible(not orbit)
 
         # Orbits split into flights like mapping, but have no terrain follow.
-        drone = self.droneModelCombo.currentText()
-        splitting = registry.has(drone) and registry.get(drone).category == 'consumer'
+        # Enterprise orbits fly as Pilot 2 waypoint missions, which split too.
+        splitting = registry.has(self.droneModelCombo.currentText())
         self._set_row_visible(self._organizer_form, self.splitCheck, splitting)
         self._set_row_visible(self._organizer_form, self.splitSpin, splitting)
         self.terrainFollowCheck.setVisible(not orbit)
@@ -830,13 +830,14 @@ class OrbitMixin:
     # ── Planning ──────────────────────────────────────────────────────────
 
     def _orbit_request_from_ui(self):
-        drone = registry.get(self.droneModelCombo.currentText())
-        if drone.category != 'consumer' or not drone.website_code:
-            raise ValueError('Orbit missions need a DJI Fly drone; %s is not supported.'
-                             % drone.name)
+        # An enterprise drone flies the orbit as a DJI Pilot 2 waypoint mission,
+        # planned with its chosen sensor.
+        drone = self._selected_drone()
+        if not drone.profile_code():
+            raise ValueError('%s has no shared engine profile.' % drone.name)
         values = dict(
             centre=self._orbit_centre,
-            drone_profile_id=drone.website_code,
+            drone_profile_id=drone.profile_code(),
             rings=self._orbit_rings_from_ui(),
             clockwise=not self.reverseRouteCheck.isChecked(),
             speed_m_s=self.speedSpin.value(),

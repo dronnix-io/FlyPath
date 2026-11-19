@@ -32,6 +32,20 @@ class Camera:
     payload_enum: int = 0
     payload_sub_enum: int = 0
     payload_position_index: int = 0
+    # Label shown on the Sensor buttons (e.g. 'Wide', 'IR', 'Wide + IR').
+    # Single-camera drones keep the default.
+    name: str = 'Wide'
+    # Max flight speed (m/s) while this sensor captures, which can be lower
+    # than the drone's own max (thermal or multispectral must fly slower).
+    # None means the drone's max applies.
+    max_speed_ms: float = None
+    # DJI lens string this sensor captures, written into enterprise missions as
+    # imageFormat and payloadLensIndex ('visable', 'ir', 'visable,ir',
+    # 'visable,narrow_band'). Ignored by the consumer writer.
+    image_format: str = 'visable'
+    # The engine profile code that plans with this sensor (e.g. 'matrice4t-ir').
+    # None for a single-camera drone, which plans with the drone's own code.
+    code: str = None
 
     def footprint_across(self, altitude_m):
         """Ground footprint width (m) across the flight direction at altitude."""
@@ -75,6 +89,27 @@ class Drone:
     # pushed to or pulled from the website (flypath_sync.py). None for a drone
     # the website does not offer, which makes the sync refuse rather than guess.
     website_code: str = None
+    # Every selectable sensor, in display order. Empty means a single camera
+    # (`camera`). Multi-sensor enterprise drones (Matrice 4T, Mavic 3M) list
+    # each capture option; `camera` is always the first one.
+    sensors: tuple = ()
+
+    def available_sensors(self):
+        """All sensors as a tuple, always at least the default `camera`."""
+        return self.sensors if self.sensors else (self.camera,)
+
+    def sensor_by_name(self, name):
+        """The sensor with this label, or the default `camera`."""
+        for sensor in self.available_sensors():
+            if sensor.name == name:
+                return sensor
+        return self.camera
+
+    def profile_code(self, sensor_name=None):
+        """The engine profile code that plans this drone with the named sensor:
+        the sensor's own code for a multi-sensor drone, else the drone's."""
+        sensor = self.sensor_by_name(sensor_name) if sensor_name else self.camera
+        return sensor.code or self.website_code
 
     def speed_range(self):
         """(min, max) waypoint speed in m/s for this drone."""

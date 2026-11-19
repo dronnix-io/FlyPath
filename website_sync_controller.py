@@ -213,7 +213,11 @@ class WebsiteSyncLifecycleMixin:
             return
         link = self._current_website_link()
         updating = bool(link and not save_as_new)
-        name = link['name'] if link else 'QGIS ' + datetime.datetime.now().strftime('%Y-%m-%d %H:%M')
+        # The Mission Name is the website name: an Update renames the linked
+        # mission when it was renamed here, and a new mission starts from it.
+        typed = self.missionNameEdit.text().strip()
+        name = (typed or (link['name'] if link else
+                          'QGIS ' + datetime.datetime.now().strftime('%Y-%m-%d %H:%M')))
         parent = getattr(self, '_mission_library', None) or self
         try:
             base_url = flypath_sync.load_base_url()
@@ -228,8 +232,8 @@ class WebsiteSyncLifecycleMixin:
             if library is None:
                 return
             details = new_mission_details(
-                parent, name + ' copy' if link else name, library['projects'],
-                project_id=(link or {}).get('project_id'))
+                parent, name + ' copy' if link and name == link['name'] else name,
+                library['projects'], project_id=(link or {}).get('project_id'))
             if details is None:
                 return
             name, project_id = details
@@ -253,6 +257,8 @@ class WebsiteSyncLifecycleMixin:
         if not result:
             return
         self._remember_website_mission(result)
+        # Keep the Mission Name as saved (the Save dialog may have changed it).
+        self.missionNameEdit.setText(result.get('name') or name)
         url = flypath_sync.mission_url(result.get('id'), base_url)
         reply = QMessageBox.question(
             parent, 'Saved to FlyPath',
@@ -849,7 +855,10 @@ class WebsiteSyncLifecycleMixin:
             self.obliqueNadirCheck.setChecked(settings['oblique_nadir'])
         if orbit:
             self._reset_orbit_rings()
-        self.droneModelCombo.setCurrentText(drone_name)
+        # The website mission's name becomes the Mission Name, so exports and
+        # the next Update use the same name.
+        self.missionNameEdit.setText(mission.get('name') or '')
+        self._select_drone(drone_name)          # switches the platform if needed
         (self.captureFullRadio if capture == 'full'
          else self.captureSemiRadio).setChecked(True)
         if settings.get('flight_path') in ('curved', 'straight'):

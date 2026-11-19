@@ -32,13 +32,11 @@ from .map_tools import FLYPATH_TOOL_NAME, is_flypath_tool, previous_tool
 
 try:
     from . import form_rows, planning_adapter, preview_layers, survey_geometry
-    from .hardware import registry
 except ImportError:  # standalone tests import modules as top-level packages
     import form_rows
     import planning_adapter
     import preview_layers
     import survey_geometry
-    from hardware import registry
 
 
 PANORAMA_LABEL = 'Panorama'
@@ -541,10 +539,11 @@ class PanoramaMixin:
     # ── Planning ──────────────────────────────────────────────────────────
 
     def _panorama_request_from_ui(self, points=None):
-        drone = registry.get(self.droneModelCombo.currentText())
-        if drone.category != 'consumer' or not drone.website_code:
-            raise ValueError('Panorama missions need a DJI Fly drone; %s is not supported.'
-                             % drone.name)
+        # An enterprise drone flies the panorama as a DJI Pilot 2 waypoint
+        # mission, planned with its chosen sensor.
+        drone = self._selected_drone()
+        if not drone.profile_code():
+            raise ValueError('%s has no shared engine profile.' % drone.name)
         if self._panorama_area() and points is None:
             area = {'survey_area': survey_geometry.planning_area(
                         self._survey_polygon, self._survey_polygon_crs),
@@ -553,7 +552,7 @@ class PanoramaMixin:
             area = {'points': self._panorama_points if points is None else points}
         return planning_adapter.build_panorama_request(
             **area,
-            drone_profile_id=drone.website_code,
+            drone_profile_id=drone.profile_code(),
             altitude_m=self.altitudeSpin.value(),
             speed_m_s=self.speedSpin.value(),
             overlap_ratio=self.panoramaOverlapSpin.value() / 100.0,

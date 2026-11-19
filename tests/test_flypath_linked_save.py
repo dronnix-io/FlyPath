@@ -11,6 +11,19 @@ os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 
+class _NameField:
+    """Stands in for the Mission Name line edit."""
+
+    def __init__(self):
+        self._text = ''
+
+    def text(self):
+        return self._text
+
+    def setText(self, text):
+        self._text = text
+
+
 def test_linked_save():
     package = Path(__file__).resolve().parents[1].name
     try:
@@ -28,6 +41,7 @@ def test_linked_save():
         _run_web=lambda title, work, **kwargs: work('token-a'),
         _apply_website_mission=lambda mission: ([], ''),
         _mission_kind=lambda: '2d',
+        missionNameEdit=_NameField(),
     )
     for name in ('_current_website_link', '_remember_website_mission',
                  '_on_send_to_website', '_resolve_website_conflict', '_on_load_from_website', '_forget_website_mission'):
@@ -52,6 +66,14 @@ def test_linked_save():
         assert create.call_count == 1, 'Repeat save must update, not create'
         assert update.call_args.args[2:4] == (7, 1)
         assert planner._website_link['revision'] == 2
+        assert planner.missionNameEdit.text() == 'Survey', 'The saved name fills Mission Name'
+
+        # Renaming the mission here renames it on the website on Update.
+        planner.missionNameEdit.setText('Renamed')
+        update.return_value = {'id': 7, 'revision': 3, 'name': 'Renamed', 'project_id': 2}
+        assert planner._on_send_to_website()
+        assert update.call_args.args[4]['name'] == 'Renamed'
+        assert planner._website_link['name'] == 'Renamed'
 
         previous = planner._website_link.copy()
         update.side_effect = sync.FlypathSyncError('Changed elsewhere', status=409)

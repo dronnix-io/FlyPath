@@ -1,7 +1,9 @@
 import contextlib
+import dataclasses
 import datetime
 import math
 import os
+import re
 import shutil
 import subprocess  # nosec B404
 import sys
@@ -1204,6 +1206,40 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         form.setLabelAlignment(_AlignLeft | _AlignVCenter)
         form.setSpacing(6)
 
+        # Mission Name: one name for the mission everywhere: the KMZ file name,
+        # the mission in My missions on flypath.io, and in DJI Pilot 2.
+        self.missionNameEdit = QLineEdit()
+        self.missionNameEdit.setPlaceholderText('e.g. North field trial')
+        self._tip(self.missionNameEdit,
+            'The mission\'s name. It names the KMZ file, the mission in My '
+            'missions on flypath.io, and for enterprise drones the mission in DJI '
+            'Pilot 2. Renaming a mission linked to flypath.io renames it there on '
+            'the next Update.')
+        form.addRow('Mission Name', self.missionNameEdit)
+
+        # Platform: Consumer (DJI Fly) or Enterprise (DJI Pilot 2). It filters
+        # the Drone list and the controller destination.
+        self.platformConsumerRadio = _SegmentButton('Consumer')
+        self.platformEnterpriseRadio = _SegmentButton('Enterprise')
+        self.platformConsumerRadio.setChecked(True)
+        self._platformGroup = QButtonGroup(self)
+        self._platformGroup.addButton(self.platformConsumerRadio)
+        self._platformGroup.addButton(self.platformEnterpriseRadio)
+        self._tip(self.platformConsumerRadio,
+            'Consumer drones (DJI Fly: Mini, Air, Mavic) fly the waypoint '
+            'missions FlyPath plans.')
+        self._tip(self.platformEnterpriseRadio,
+            'Enterprise drones (DJI Pilot 2: Matrice 4E, Matrice 4T, Mavic 3 '
+            'Multispectral) fly a DJI mapping route (System) or FlyPath\'s '
+            'waypoints (Waypoint).')
+        platform_row = QWidget()
+        platform_layout = QHBoxLayout(platform_row)
+        platform_layout.setContentsMargins(0, 0, 0, 0)
+        platform_layout.addWidget(_segmented(self.platformConsumerRadio,
+                                             self.platformEnterpriseRadio))
+        platform_layout.addStretch()
+        form.addRow('Platform', platform_row)
+
         self.missionTypeCombo = QComboBox()
         self.missionTypeCombo.addItem('2D Mapping')
         self.missionTypeCombo.addItem(OBLIQUE_LABEL)
@@ -1277,11 +1313,49 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._captureRow = capture_row
         form.addRow('Capture', capture_row)
 
+        # Enterprise mission mode, shown for enterprise in place of Capture.
+        # System: DJI Pilot 2 lays out the flight from its own mapping route
+        # (2D and Corridor only). Waypoint: Pilot 2 flies FlyPath's waypoints.
+        self.entSystemRadio = _SegmentButton('System')
+        self.entWaypointRadio = _SegmentButton('Waypoint')
+        self.entSystemRadio.setChecked(True)
+        self._entModeGroup = QButtonGroup(self)
+        self._entModeGroup.addButton(self.entSystemRadio)
+        self._entModeGroup.addButton(self.entWaypointRadio)
+        self._tip(self.entSystemRadio,
+            'System: DJI Pilot 2 lays out the flight lines itself from a DJI '
+            'mapping route (an area route for 2D Mapping, a linear route for '
+            'Corridor Mapping). Oblique, Orbit and Panorama fly as Waypoint.')
+        self._tip(self.entWaypointRadio,
+            'Waypoint: DJI Pilot 2 flies FlyPath\'s waypoints and takes a photo '
+            'at each one, like a consumer full-automatic mission.')
+        ent_mode_row = QWidget()
+        ent_mode_layout = QHBoxLayout(ent_mode_row)
+        ent_mode_layout.setContentsMargins(0, 0, 0, 0)
+        ent_mode_layout.addWidget(_segmented(self.entSystemRadio, self.entWaypointRadio))
+        ent_mode_layout.addStretch()
+        self._entModeRow = ent_mode_row
+        form.addRow('Mode', ent_mode_row)
+        self._set_row_visible(form, ent_mode_row, False)   # consumer by default
+
         self.droneModelCombo = QComboBox()
         self._tip(self.droneModelCombo,
             'Your drone model — determines camera sensor specs, '
             'maximum speed, and battery endurance used in all calculations.')
         form.addRow('Drone', self.droneModelCombo)
+
+        # Sensor: shown only for drones with more than one capture option
+        # (Matrice 4T: Wide, IR, Wide + IR). It sets the GSD and spacing and the
+        # lens written into the mission. Buttons are rebuilt per drone.
+        self._sensorGroup = QButtonGroup(self)
+        self._sensorButtons = []
+        self._sensorRow = QWidget()
+        self._sensorLayout = QHBoxLayout(self._sensorRow)
+        self._sensorLayout.setContentsMargins(0, 0, 0, 0)
+        self._sensorLayout.addStretch()
+        self._sensorBox = None
+        form.addRow('Sensor', self._sensorRow)
+        self._set_row_visible(form, self._sensorRow, False)
 
         self.cameraInfoLabel = QLabel('—')
         self.cameraInfoLabel.setObjectName('cameraInfoLabel')
@@ -1515,6 +1589,19 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self.frontOverlapStack.setSizePolicy(_SP_PREFERRED, _SP_FIXED)
         form.addRow('Front Overlap', self.frontOverlapStack)
 
+        # Photo Mode (enterprise System mode): how DJI Pilot 2 triggers photos
+        # along each line (its shootType). Pilot 2 sets the spacing from the
+        # front overlap.
+        self.photoModeCombo = QComboBox()
+        self.photoModeCombo.addItem('Timed interval', 'time')
+        self.photoModeCombo.addItem('Distance interval', 'distance')
+        self._tip(self.photoModeCombo,
+            'How DJI Pilot 2 triggers the camera along each line: on a timed '
+            'interval or every set distance. Pilot 2 sets the spacing from the '
+            'front overlap.')
+        form.addRow('Photo Mode', self.photoModeCombo)
+        self._set_row_visible(form, self.photoModeCombo, False)   # consumer by default
+
         self.speedSpin = QDoubleSpinBox()
         self.speedSpin.setRange(1.0, 12.0)
         self.speedSpin.setValue(5.0)
@@ -1686,6 +1773,16 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             'Full-automatic places one waypoint per photo; semi-automatic uses '
             'two per flight line. Lower it for shorter, more manageable missions.')
         form.addRow('Max Waypoints', self.maxWaypointsSpin)
+
+        # Enterprise System mode replaces the splitting controls with this note:
+        # Pilot 2 lays out the whole route as one mission.
+        self.entSplitNote = QLabel(
+            'One DJI Pilot 2 mission. Pilot 2 lays out the flight lines, so '
+            'splitting and Max Waypoints do not apply.')
+        self.entSplitNote.setObjectName('selectionInfo')
+        self.entSplitNote.setWordWrap(True)
+        form.addRow(self.entSplitNote)
+        self._set_row_visible(form, self.entSplitNote, False)
 
         # Corridor only: place mission breaks on centre-line vertices. Combines
         # with Min Flights (an automatic split by line) and the Max Waypoints cap.
@@ -2298,9 +2395,11 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self.destCombo = QComboBox()
         self.destCombo.addItem('Save to computer', 'local')
         self.destCombo.addItem('Send to DJI RC',   'rc')
+        self.destCombo.addItem('Send to DJI RC Plus (Pilot 2)', 'rc_ent')
         self._tip(self.destCombo,
             'Choose where the mission goes: a folder on this computer, '
-            'or directly onto a connected DJI RC.')
+            'directly onto a connected DJI RC (consumer), or the Download folder '
+            'of a DJI Pilot 2 controller (enterprise).')
 
         dest_label = QLabel('Destination')
         dest_label.setObjectName('formLabel')
@@ -2313,6 +2412,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self.destStack = QStackedWidget()
         self.destStack.addWidget(self._build_local_dest_panel(settings))
         self.destStack.addWidget(self._build_rc_dest_panel())
+        self.destStack.addWidget(self._build_rc_ent_dest_panel())
         dest_layout.addWidget(self.rcRefreshBtn)
         dest_layout.addWidget(self.rcManualBtn)
         export_layout.addWidget(self.destStack)
@@ -2344,6 +2444,22 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         rc = self.destCombo.currentData() == 'rc'
         self.rcRefreshBtn.setVisible(rc)
         self.rcManualBtn.setVisible(rc)
+
+    def _build_rc_ent_dest_panel(self):
+        """Enterprise destination: copy the KMZ to the DJI Pilot 2 controller's
+        Download folder over USB; Pilot 2 imports it from there."""
+        panel = QWidget()
+        v = QVBoxLayout(panel)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(4)
+        note = QLabel(
+            'Connect the RC Plus by USB. FlyPath copies the mission to its '
+            'Download folder; import it in DJI Pilot 2. A mission with the same '
+            'name is never overwritten.')
+        note.setObjectName('selectionInfo')
+        note.setWordWrap(True)
+        v.addWidget(note)
+        return panel
 
     def _build_local_dest_panel(self, settings):
         panel = QWidget()
@@ -2456,8 +2572,11 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
     # ── Combo population ──────────────────────────────────────────────────
 
     def _setup_combos(self):
-        self.droneModelCombo.addItems(registry.names())
-        self.droneModelCombo.setCurrentText('DJI Mini 4 Pro')
+        # The last platform is remembered; its drones fill the Drone list.
+        if QSettings('FlyPath', 'FlyPath').value('platform', 'consumer') == 'enterprise':
+            self.platformEnterpriseRadio.setChecked(True)
+        self._fill_drone_combo()
+        self._refresh_sensor_buttons()
 
 
         self.finishActionCombo.addItems([
@@ -2522,6 +2641,10 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         QgsProject.instance().layersRemoved.connect(self._refresh_dem_combo)
 
         self.missionTypeCombo.currentIndexChanged.connect(self._on_mission_type_changed)
+        self.platformEnterpriseRadio.toggled.connect(self._on_platform_changed)
+        self.entSystemRadio.toggled.connect(self._on_enterprise_mode_changed)
+        self._sensorGroup.buttonClicked.connect(self._on_sensor_changed)
+        self.photoModeCombo.currentIndexChanged.connect(self._on_param_changed)
         self._orbit_connect_signals()
         self._panorama_connect_signals()
         self._low_altitude_connect_signals()
@@ -2614,38 +2737,19 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
     # ── Drone / camera ────────────────────────────────────────────────────
 
     def _on_drone_changed(self):
+        self._refresh_sensor_buttons()
         self._update_camera_info()
         self._apply_speed_range()
         self._apply_drone_capabilities()
         self._on_param_changed()
 
     def _apply_drone_capabilities(self):
-        """Adapt the panel to the selected drone's category.
-
-        Consumer (DJI Fly) drones support multi-battery splitting and the direct
-        RC transfer. Enterprise (DJI Pilot 2) mapping missions are a single
-        polygon that Pilot 2 rebuilds, and are imported as a file, so those two
-        features are hidden/disabled rather than shown and then rejected."""
-        drone = self.droneModelCombo.currentText()
-        if not registry.has(drone):
+        """Adapt the panel to the selected drone's platform: consumer (DJI Fly)
+        or enterprise (DJI Pilot 2, System or Waypoint mode). See
+        _apply_platform_layout for what each one shows."""
+        if not registry.has(self.droneModelCombo.currentText()):
             return
-        consumer = registry.get(drone).category == 'consumer'
-
-        # Splitting controls: consumer only.
-        self._set_row_visible(self._organizer_form, self.splitCheck, consumer)
-        self._set_row_visible(self._organizer_form, self.splitSpin, consumer)
-        if not consumer:
-            self.splitCheck.setChecked(False)
-            self._setting_split = True
-            self.splitSpin.blockSignals(True)
-            self.splitSpin.setValue(1)
-            self.splitSpin.blockSignals(False)
-            self._setting_split = False
-            self._split_overridden = False
-
-        # Send to DJI RC is a DJI Fly transfer; grey it out for enterprise.
-        self._set_destination_rc_enabled(consumer)
-
+        self._apply_kind_layout()
         # Rows that depend on the mission type (full vs semi automatic).
         self._apply_mission_type_capabilities()
 
@@ -2653,10 +2757,202 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
     def _mission_type(self):
         """'full' for full-automatic capture (a waypoint per photo), else 'semi'.
-        A panorama always has a waypoint per photo."""
+        A panorama, and an enterprise Waypoint mission, always has a waypoint
+        per photo; an enterprise System route is planned as flight lines."""
         if self._mission_kind() == 'panorama':
             return 'full'
+        if self._is_enterprise():
+            return 'full' if self._enterprise_mode() == 'waypoint' else 'semi'
         return 'full' if self.captureFullRadio.isChecked() else 'semi'
+
+    # ── Platform and enterprise (DJI Pilot 2) ─────────────────────────────
+
+    def _is_enterprise(self):
+        """True when the selected drone is an enterprise (DJI Pilot 2) one."""
+        name = self.droneModelCombo.currentText()
+        return registry.has(name) and registry.get(name).category == 'enterprise'
+
+    def _enterprise_mode(self):
+        """'system' (a DJI mapping route Pilot 2 lays out) or 'waypoint'."""
+        return 'waypoint' if self.entWaypointRadio.isChecked() else 'system'
+
+    def _enterprise_system(self):
+        """True for an enterprise drone in System mode."""
+        return self._is_enterprise() and self._enterprise_mode() == 'system'
+
+    def _sensor_name(self):
+        """The chosen sensor's label, or None for a single-camera drone."""
+        button = self._sensorGroup.checkedButton()
+        return button.text() if button is not None else None
+
+    def _selected_drone(self):
+        """The selected drone seen through its chosen sensor: that sensor's
+        camera, and the speed capped by the sensor's own limit."""
+        drone = registry.get(self.droneModelCombo.currentText())
+        sensor = drone.sensor_by_name(self._sensor_name())
+        max_speed = drone.max_speed_ms
+        if sensor.max_speed_ms is not None:
+            max_speed = max(drone.min_speed_ms, min(max_speed, sensor.max_speed_ms))
+        if sensor is drone.camera and max_speed == drone.max_speed_ms:
+            return drone
+        return dataclasses.replace(drone, camera=sensor, max_speed_ms=max_speed)
+
+    def _fill_drone_combo(self):
+        """List the drones of the chosen platform, keeping the current one when
+        it belongs to it."""
+        enterprise = self.platformEnterpriseRadio.isChecked()
+        category = 'enterprise' if enterprise else 'consumer'
+        names = [name for name in registry.names()
+                 if registry.get(name).category == category]
+        previous = self.droneModelCombo.currentText()
+        blocked = self.droneModelCombo.blockSignals(True)
+        self.droneModelCombo.clear()
+        self.droneModelCombo.addItems(names)
+        default = 'DJI Matrice 4E' if enterprise else 'DJI Mini 4 Pro'
+        self.droneModelCombo.setCurrentText(previous if previous in names else
+                                            default if default in names else
+                                            (names[0] if names else ''))
+        self.droneModelCombo.blockSignals(blocked)
+
+    def _select_drone(self, name):
+        """Select a drone by name, switching the platform to its category."""
+        if not registry.has(name):
+            return
+        enterprise = registry.get(name).category == 'enterprise'
+        radio = self.platformEnterpriseRadio if enterprise else self.platformConsumerRadio
+        if not radio.isChecked():
+            blocked = self._platformGroup.blockSignals(True)
+            for button in (self.platformConsumerRadio, self.platformEnterpriseRadio):
+                button.blockSignals(True)
+            radio.setChecked(True)
+            for button in (self.platformConsumerRadio, self.platformEnterpriseRadio):
+                button.blockSignals(False)
+            self._platformGroup.blockSignals(blocked)
+            self._fill_drone_combo()
+        self.droneModelCombo.setCurrentText(name)
+
+    def _on_platform_changed(self, _=None):
+        QSettings('FlyPath', 'FlyPath').setValue(
+            'platform', 'enterprise' if self.platformEnterpriseRadio.isChecked() else 'consumer')
+        self._fill_drone_combo()
+        self._on_drone_changed()
+
+    def _on_enterprise_mode_changed(self, _=None):
+        self._apply_kind_layout()
+        self._apply_mission_type_capabilities()
+        self._on_param_changed()
+
+    def _refresh_sensor_buttons(self):
+        """Rebuild the Sensor buttons for the selected drone, keeping the chosen
+        sensor when the new drone has one of the same name. The row shows only
+        for drones with more than one capture option."""
+        name = self.droneModelCombo.currentText()
+        sensors = registry.get(name).available_sensors() if registry.has(name) else ()
+        previous = self._sensor_name()
+        for button in self._sensorButtons:
+            self._sensorGroup.removeButton(button)
+        if self._sensorBox is not None:
+            self._sensorLayout.removeWidget(self._sensorBox)
+            self._sensorBox.deleteLater()
+            self._sensorBox = None
+        self._sensorButtons = []
+        if len(sensors) > 1:
+            for sensor in sensors:
+                button = _SegmentButton(sensor.name)
+                self._tip(button,
+                    'The camera to plan and capture with. It sets the GSD and '
+                    'line spacing, and the photos DJI Pilot 2 saves. A combined '
+                    'option plans by its narrower camera so both overlap.')
+                self._sensorGroup.addButton(button)
+                self._sensorButtons.append(button)
+            chosen = next((b for b in self._sensorButtons if b.text() == previous),
+                          self._sensorButtons[0])
+            chosen.setChecked(True)
+            self._sensorBox = _segmented(*self._sensorButtons)
+            self._sensorLayout.insertWidget(0, self._sensorBox)
+        self._set_row_visible(self._mission_form, self._sensorRow, len(sensors) > 1)
+
+    def _on_sensor_changed(self, _=None):
+        self._update_camera_info()
+        self._apply_speed_range()
+        self._on_param_changed()
+
+    def _photo_mode(self):
+        """Pilot 2 shootType for System mode: 'time' or 'distance'."""
+        return self.photoModeCombo.currentData() or 'time'
+
+    def _apply_platform_layout(self):
+        """Show the controls of the selected platform. Runs after the mission
+        kind's own layout, so the enterprise rules win.
+
+        Enterprise swaps Capture and Flight Path for Mode. System mode exists
+        for 2D and Corridor only (DJI's area and linear routes); other kinds fly
+        as Waypoint. In System mode Pilot 2 lays out one route itself, so
+        splitting, Max Waypoints, reverse route and terrain follow do not apply,
+        and Photo Mode and cross-hatch (Pilot 2's double grid) are its settings."""
+        enterprise = self._is_enterprise()
+        kind = self._mission_kind()
+        system_ok = kind in ('2d', 'corridor')
+        if enterprise and not system_ok and self.entSystemRadio.isChecked():
+            blocked = self.entWaypointRadio.blockSignals(True)
+            blocked_sys = self.entSystemRadio.blockSignals(True)
+            self.entWaypointRadio.setChecked(True)
+            self.entSystemRadio.blockSignals(blocked_sys)
+            self.entWaypointRadio.blockSignals(blocked)
+        self.entSystemRadio.setEnabled(system_ok)
+        ent_system = enterprise and self._enterprise_mode() == 'system'
+
+        self._set_row_visible(self._mission_form, self._captureRow, not enterprise)
+        self._set_row_visible(self._mission_form, self._entModeRow, enterprise)
+        self._set_row_visible(self._flight_form, self.photoModeCombo, ent_system)
+
+        splitting = not ent_system and kind != 'panorama'
+        self._set_row_visible(self._organizer_form, self.splitCheck, splitting)
+        self._set_row_visible(self._organizer_form, self.splitSpin, splitting)
+        self._set_row_visible(self._organizer_form, self.maxWaypointsSpin, not ent_system)
+        self._set_row_visible(self._organizer_form, self.entSplitNote, ent_system)
+        if not ent_system and getattr(self, '_split_off_for_system', False):
+            # Leaving System mode restores the splitting it turned off.
+            self._split_off_for_system = False
+            self._setting_split = True
+            self.splitCheck.setChecked(True)
+            self._setting_split = False
+        if ent_system:
+            if self.splitCheck.isChecked():
+                self._split_off_for_system = True
+            self._setting_split = True
+            self.splitCheck.setChecked(False)
+            self.splitSpin.blockSignals(True)
+            self.splitSpin.setValue(1)
+            self.splitSpin.blockSignals(False)
+            self._setting_split = False
+            self._split_overridden = False
+            for check in (self.reverseRouteCheck, self.terrainFollowCheck):
+                check.setChecked(False)
+                check.setVisible(False)
+            self.crossHatchCheck.setVisible(kind == '2d')
+            self._set_row_visible(self._route_form, self.terrainToleranceSpin, False)
+
+        self._apply_destination_options(not enterprise)
+
+    def _apply_destination_options(self, consumer):
+        """Offer the controller destination of the platform: Send to DJI RC
+        (DJI Fly) for consumer, Send to DJI RC Plus (Pilot 2) for enterprise.
+        The other is hidden; Save to computer replaces it if it was chosen."""
+        view = self.destCombo.view()
+        for data, available in (('rc', consumer), ('rc_ent', not consumer)):
+            index = self.destCombo.findData(data)
+            if index < 0:
+                continue
+            item = self.destCombo.model().item(index)
+            if item is not None:
+                item.setEnabled(available)
+            view.setRowHidden(index, not available)
+            if not available and self.destCombo.currentData() == data:
+                # The pilot chose a controller: offer this platform's one.
+                other = self.destCombo.findData('rc' if consumer else 'rc_ent')
+                self.destCombo.setCurrentIndex(
+                    other if other >= 0 else self.destCombo.findData('local'))
 
     def _path_curved(self):
         """True if the user picked the curved (DJI-native) flight-path style."""
@@ -2768,6 +3064,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             self._apply_panorama_layout(True)
         self._apply_altitude_minimum()   # the kind's minimum, or the low-altitude one
         self._refresh_low_altitude_warning()
+        self._apply_platform_layout()    # enterprise rules over the kind's layout
         self._place_safety_group()
 
     # ── Corridor mission breaks (manual line grouping) ────────────────────
@@ -2798,7 +3095,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         derived read-out in semi-automatic and a direct input in full-automatic.
         Max Waypoints applies to both modes, so it stays visible."""
         full = self._mission_type() == 'full'
-        self.frontOverlapStack.setCurrentIndex(1 if full else 0)
+        # Enterprise System mode takes front overlap as a real Pilot 2 setting.
+        self.frontOverlapStack.setCurrentIndex(1 if full or self._is_enterprise() else 0)
         # The terrain tolerance only densifies in semi-automatic (full already has
         # a waypoint per photo); show it when terrain follow is on in semi mode.
         self._set_row_visible(self._route_form, self.terrainToleranceSpin,
@@ -2927,27 +3225,13 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             return None
         return flights
 
-    def _set_destination_rc_enabled(self, enabled):
-        """Enable/disable the 'Send to DJI RC' destination item (kept visible,
-        greyed when disabled). Falls back to 'Save to computer' if RC was active."""
-        idx = self.destCombo.findData('rc')
-        if idx < 0:
-            return
-        item = self.destCombo.model().item(idx)
-        if item is not None:
-            item.setEnabled(enabled)
-        if not enabled and self.destCombo.currentData() == 'rc':
-            local_idx = self.destCombo.findData('local')
-            if local_idx >= 0:
-                self.destCombo.setCurrentIndex(local_idx)
-
     def _update_camera_info(self):
         drone = self.droneModelCombo.currentText()
         self.cameraInfoLabel.setText(
             registry.get(drone).info if registry.has(drone) else '—'
         )
         if registry.has(drone):
-            interval = registry.get(drone).camera.min_shoot_interval_s
+            interval = self._selected_drone().camera.min_shoot_interval_s
             self.photoIntervalSpin.setRange(interval, interval)
             self.photoIntervalSpin.setValue(interval)
 
@@ -2961,7 +3245,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         drone = self.droneModelCombo.currentText()
         if not registry.has(drone):
             return
-        lo, hi = registry.get(drone).speed_range()
+        lo, hi = self._selected_drone().speed_range()   # a sensor may cap the max
         self.speedSpin.blockSignals(True)
         self.speedSpin.setRange(lo, hi)
         self.speedSpin.blockSignals(False)
@@ -2973,7 +3257,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         if not registry.has(drone):
             return None
         return round(
-            registry.get(drone).camera.gsd_cm_per_px(self.altitudeSpin.value()), 2
+            self._selected_drone().camera.gsd_cm_per_px(self.altitudeSpin.value()), 2
         )
 
     def _calc_altitude_from_gsd(self):
@@ -2981,7 +3265,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         drone = self.droneModelCombo.currentText()
         if not registry.has(drone):
             return None
-        cam = registry.get(drone).camera
+        cam = self._selected_drone().camera
         gsd = self.gsdSpin.value()
         if gsd <= 0:
             return None
@@ -3015,7 +3299,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         drone = self.droneModelCombo.currentText()
         if not registry.has(drone):
             return None, None
-        cam = registry.get(drone).camera
+        cam = self._selected_drone().camera
         alt = self.altitudeSpin.value()
         return cam.footprint_across(alt), cam.footprint_along(alt)
 
@@ -3048,7 +3332,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         # Show the aircraft's minimum shutter interval alongside the value, so
         # the pilot knows the floor the Photo Interval must respect.
         drone = self.droneModelCombo.currentText()
-        min_int = (registry.get(drone).camera.min_shoot_interval_s
+        min_int = (self._selected_drone().camera.min_shoot_interval_s
                    if registry.has(drone) else None)
         tail = f'   ·   min {min_int:g} s' if min_int else ''
         if overlap_pct < 60:
@@ -3471,8 +3755,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             return self._orbit_request_from_ui()
         if self._mission_kind() == 'panorama':
             return self._panorama_request_from_ui()
-        drone = registry.get(self.droneModelCombo.currentText())
-        if not drone.website_code:
+        drone = self._selected_drone()
+        if not drone.profile_code():
             raise ValueError('%s has no shared engine profile.' % drone.name)
         if self._mission_kind() == 'oblique':
             return planning_adapter.build_oblique_request(
@@ -3483,11 +3767,16 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         return planning_adapter.build_request(**self._grid_controls(drone))
 
     def _grid_controls(self, drone):
-        """The survey grid controls shared by 2D and oblique requests."""
+        """The survey grid controls shared by 2D and oblique requests.
+
+        An enterprise System route is one DJI area route that Pilot 2 lays out
+        itself, so it is planned as a single flight with no waypoint cap; the
+        planned lines only preview it."""
+        ent_system = self._enterprise_system()
         return dict(
             survey_area=survey_geometry.planning_area(
                 self._survey_polygon, self._survey_polygon_crs),
-            drone_profile_id=drone.website_code,
+            drone_profile_id=drone.profile_code(),
             altitude_m=self.altitudeSpin.value(),
             speed_m_s=self.speedSpin.value(),
             side_overlap_ratio=self.sideOverlapSpin.value() / 100.0,
@@ -3498,10 +3787,14 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             front_overlap_ratio=self.frontOverlapSpin.value() / 100.0,
             turn_style='curved' if self._path_curved() else 'straight',
             finish_action=self.finishActionCombo.currentText(),
-            split_enabled=self.splitCheck.isChecked(),
-            requested_flights=self.splitSpin.value() if self.splitCheck.isChecked() else 1,
-            max_waypoints_per_flight=self.maxWaypointsSpin.value(),
-            cross_hatch=self.crossHatchCheck.isChecked(),
+            split_enabled=ent_system or self.splitCheck.isChecked(),
+            requested_flights=(self.splitSpin.value()
+                               if self.splitCheck.isChecked() and not ent_system else 1),
+            max_waypoints_per_flight=(self.maxWaypointsSpin.maximum() if ent_system
+                                      else self.maxWaypointsSpin.value()),
+            # In System mode cross-hatch is Pilot 2's double grid, written in
+            # the route; the preview shows the single grid.
+            cross_hatch=self.crossHatchCheck.isChecked() and not ent_system,
             reverse_route=self.reverseRouteCheck.isChecked(),
             locations=self._planning.locations,
         )
@@ -3591,11 +3884,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         waypoint cap may produce more missions than this, but never fewer. Runs
         with signals blocked so the programmatic change isn't read as an edit."""
         max_split = max(1, max_split)
-        drone = self.droneModelCombo.currentText()
-        enterprise = registry.has(drone) and registry.get(drone).category == 'enterprise'
         target = self.splitSpin.value()
-        if enterprise or not self.splitCheck.isChecked():
-            target = 1                       # enterprise missions are not split
+        if self._enterprise_system() or not self.splitCheck.isChecked():
+            target = 1                       # a Pilot 2 System route is one mission
         elif not self._split_overridden:
             target = default_target
         target = max(1, min(target, max_split))
@@ -3682,7 +3973,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             self._clear_stats()
             return
 
-        d     = registry.get(drone)
+        d     = self._selected_drone()
         speed = self.speedSpin.value()
 
         # Coverage area
@@ -3798,7 +4089,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             blank_path_stats()
             self.coverageLabel.setText('—')
             return
-        d     = registry.get(drone)
+        d     = self._selected_drone()
         speed = self.speedSpin.value()
 
         # Coverage = centre-line length x total mapped width (2 x buffer)
@@ -4160,6 +4451,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 )
             else:
                 self.exportBtn.setText('Send to DJI RC')
+        elif self.destCombo.currentData() == 'rc_ent':
+            self.exportBtn.setText('Send to DJI RC Plus')
         else:
             self.exportBtn.setText('Export KMZ')
 
@@ -4440,8 +4733,21 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             if rings:
                 heights = [row['altitude_m'] for row in rows]
                 pitches = [rings[row['ring_index']]['gimbal_pitch_deg'] for row in rows]
+        enterprise = self._is_enterprise()
+        corridor_route = (enterprise and self._mission_kind() == 'corridor'
+                          and self._survey_line is not None)
         return mission_export.ExportSettings(
-            drone=registry.get(self.droneModelCombo.currentText()),
+            drone=self._selected_drone(),
+            enterprise_mode=self._enterprise_mode() if enterprise else 'system',
+            sensor_name=self._sensor_name(),
+            shoot_type=self._photo_mode(),
+            # An enterprise System corridor is Pilot 2's linear route: the
+            # centre line and the buffer each side.
+            line=((tuple(survey_geometry.line_vertices(
+                      self._survey_line, self._survey_line_crs) or ()) or None)
+                  if corridor_route else None),
+            buffer_m=self.bufferSpin.value() if corridor_route else 0.0,
+            cross_hatch=enterprise and self.crossHatchCheck.isChecked(),
             altitude_m=heights[0] if heights else self.altitudeSpin.value(),
             speed_ms=self.speedSpin.value(),
             finish_action=self.finishActionCombo.currentText(),
@@ -4492,9 +4798,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
     def _front_overlap_fraction(self):
         """Current along-track (front) overlap as a fraction 0..0.99.
 
-        Full-automatic: the user sets it directly. Semi-automatic: it is derived
-        from speed x interval versus the along-track footprint."""
-        if self._mission_type() == 'full':
+        Full-automatic and enterprise: the user sets it directly. Semi-automatic:
+        it is derived from speed x interval versus the along-track footprint."""
+        if self._mission_type() == 'full' or self._is_enterprise():
             return max(0.0, min(0.99, self.frontOverlapSpin.value() / 100.0))
         _, footprint_along = self._footprint()
         spd = self.speedSpin.value()
@@ -4537,7 +4843,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             return
         if not self._confirm_low_altitude_export():
             return
-        mission = 'FlyPath Mission'
+        mission = self._mission_name()
         flight_actions = []
         flight_settings = None
 
@@ -4557,28 +4863,12 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                     'FlyPath will not substitute a flat mission.')
                 return
 
-        drone = registry.get(self.droneModelCombo.currentText())
-
-        # Enterprise (DJI Pilot 2) missions are polygon-based mapping2d, exported
-        # as a single file and imported in Pilot 2. Splitting and the DJI Fly RC
-        # transfer do not apply to them.
-        if drone.category == 'enterprise':
-            if self._planning.result:
-                QMessageBox.warning(
-                    self, 'Export Blocked',
-                    'DJI Pilot 2 rebuilds mapping routes and cannot serialize this '
-                    'shared engine result exactly. Enterprise export remains '
-                    'available for legacy terrain and corridor plans.')
-                return
-            if self.destCombo.currentData() == 'rc':
-                QMessageBox.information(
-                    self, 'Enterprise Mission',
-                    'Send to DJI RC is for DJI Fly consumer missions. A '
-                    f'{drone.name} mission exports as a KMZ file: save it, then '
-                    'import it in DJI Pilot 2 on the controller.'
-                )
-                return
-            self._export_local_enterprise(mission, waypoints)
+        # Enterprise System mode: one DJI mapping route (area, or linear for a
+        # corridor) that Pilot 2 lays out itself; the planned lines only fill
+        # its waylines. Waypoint mode goes on like a consumer mission below.
+        if self._enterprise_system():
+            route = [point for flight in (self._missions or []) for point in flight] or waypoints
+            self._export_enterprise(mission, [(route, None, None)])
             return
 
         if self._mission_kind() == 'corridor':
@@ -4613,7 +4903,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 'FlyPath will not substitute a flat mission.')
             return
 
-        if self.destCombo.currentData() == 'rc':
+        if self._is_enterprise():
+            self._export_enterprise(mission, missions_h, flight_actions, flight_settings)
+        elif self.destCombo.currentData() == 'rc':
             # The RC replaces one mission slot, so send just the chosen part.
             if len(missions_h) > 1:
                 part = self.splitPartCombo.currentData()
@@ -4632,51 +4924,82 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         else:
             self._export_local(mission, missions_h, flight_actions, flight_settings)
 
-    def _export_local_enterprise(self, mission, waypoints):
-        """Save a single enterprise (DJI Pilot 2) mapping2d KMZ from the survey
-        polygon. No split: Pilot 2 rebuilds the grid from the polygon."""
-        folder = self.localFolderEdit.text().strip() or os.path.expanduser('~')
-        if not os.path.isdir(folder):
-            reply = QMessageBox.question(
-                self, 'Create Folder?',
-                f'The folder does not exist:\n{folder}\n\nCreate it?',
-                _MB_YES | _MB_NO, _MB_YES,
-            )
-            if reply != _MB_YES:
-                return
-            try:
-                os.makedirs(folder, exist_ok=True)
-            except Exception as exc:
-                QMessageBox.critical(self, 'Cannot Create Folder', str(exc))
-                return
+    def _mission_name(self):
+        """The Mission Name, or a plain default when it is empty."""
+        return self.missionNameEdit.text().strip() or 'FlyPath Mission'
 
-        filepath, _ = QFileDialog.getSaveFileName(
-            self, 'Export Mission KMZ',
-            os.path.join(folder, self._default_kmz_name()),
-            'DJI Mission File (*.kmz)'
-        )
-        if not filepath:
-            return
+    def _mission_filename(self):
+        """KMZ file name from the Mission Name (characters a file name cannot
+        hold replaced), or a dated default when no name is set."""
+        safe = re.sub(r'[^\w .\-]', '_', self.missionNameEdit.text().strip()).strip(' .')
+        return safe + '.kmz' if safe else self._default_kmz_name()
 
+    def _export_enterprise(self, mission, missions, actions=None, flight_settings=None):
+        """Export a DJI Pilot 2 mission: save it, or copy it to the controller.
+        A Waypoint mission may be split into parts, each its own mission."""
+        if self.destCombo.currentData() == 'rc_ent':
+            self._export_rc_enterprise(mission, missions, actions, flight_settings)
+        else:
+            self._export_local(mission, missions, actions, flight_settings)
+
+    def _export_rc_enterprise(self, mission, missions, actions=None, flight_settings=None):
+        """Copy the mission (or each part) to the Download folder of a DJI Pilot
+        2 controller connected over USB, for import in Pilot 2. Nothing is
+        copied if a mission of the same name is already there."""
+        temp_dir = tempfile.mkdtemp(prefix='flypath_')
         try:
-            mission_export.write_kmz(
-                filepath, self._export_settings(), waypoints, mission)
-        except Exception as exc:
-            QMessageBox.critical(self, 'Export Failed', str(exc))
-            return
+            try:
+                targets = mission_export.write_local(
+                    os.path.join(temp_dir, self._mission_filename()), mission, missions,
+                    self._export_settings(), actions, flight_settings=flight_settings)
+            except Exception as exc:
+                QMessageBox.critical(self, 'Export Failed', str(exc))
+                return
+            files = [(os.path.basename(path), path) for path, *_rest in targets]
+            QApplication.setOverrideCursor(_WaitCursor)
+            self._set_info('Copying the mission to the controller, please wait…')
+            QApplication.processEvents()
+            try:
+                code, stdout, stderr = controller_storage.send_to_pilot2_download(files, _IFILEOP_PS)
+            except Exception as exc:
+                code, stdout, stderr = -2, '', str(exc)
+            finally:
+                QApplication.restoreOverrideCursor()
+                self._set_info(_INFO_IDLE)
+        finally:
+            shutil.rmtree(temp_dir, ignore_errors=True)
 
-        QSettings('FlyPath', 'FlyPath').setValue(
-            'local_export_dir', os.path.dirname(filepath)
-        )
-        reply = QMessageBox.information(
-            self, 'Export Complete',
-            'Enterprise mapping mission saved.\n\n'
-            f'Waypoints: {len(waypoints):,}\n\nSaved to:\n{filepath}\n\n'
-            'Import it in DJI Pilot 2 on the controller. Open the folder?',
-            _MB_YES | _MB_NO, _MB_YES,
-        )
-        if reply == _MB_YES:
-            self._open_in_explorer(filepath)
+        names = [name for name, _path in files]
+        if code == controller_storage.PILOT2_OK:
+            listed = '\n'.join('  ' + name for name in names)
+            QMessageBox.information(
+                self, 'Sent to DJI RC Plus',
+                f'Copied to the controller\'s Download folder:\n{listed}\n\n'
+                'On the controller, open DJI Pilot 2 and import it from Download.')
+        elif code == controller_storage.PILOT2_NO_DEVICE:
+            QMessageBox.warning(
+                self, 'Controller Not Found',
+                'No DJI Pilot 2 controller (RC Plus or RC Pro Enterprise) was '
+                'found over USB.\n\nConnect it by USB, unlock it, and try again.')
+        elif code == controller_storage.PILOT2_NO_DOWNLOAD:
+            QMessageBox.warning(
+                self, 'Download Folder Not Found',
+                'Could not open the controller\'s Download folder. Make sure the '
+                'controller is unlocked and file transfer is allowed.')
+        elif code == controller_storage.PILOT2_NAME_TAKEN:
+            taken = (stdout.strip().splitlines() or [''])[-1] or names[0]
+            QMessageBox.warning(
+                self, 'Mission Already on Controller',
+                f'A mission named "{taken}" is already in the controller\'s '
+                'Download folder, so nothing was copied. Rename the mission and '
+                'try again.')
+        elif code is None:
+            QMessageBox.warning(self, 'Controller Export Unavailable', stderr)
+        else:
+            detail = (stderr or stdout or '').strip() or 'timed out'
+            QMessageBox.critical(
+                self, 'Controller Export Failed',
+                f'Could not copy the mission to the controller (code {code}).\n{detail}')
 
     def _export_local(self, mission, missions, actions=None, flight_settings=None):
         """Save the mission (or each split mission) as a .kmz in the folder.
@@ -4700,7 +5023,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
         filepath, _ = QFileDialog.getSaveFileName(
             self, 'Export Mission KMZ',
-            os.path.join(folder, self._default_kmz_name()),
+            os.path.join(folder, self._mission_filename()),
             'DJI Mission File (*.kmz)'
         )
         if not filepath:
@@ -4725,14 +5048,18 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         else:
             names = '\n'.join('  ' + os.path.basename(p) for p in written)
             saved_text = f'Saved {n} missions to:\n{folder}\n\n{names}'
-        if self._mission_type() == 'full':
+        if self._enterprise_system():
+            capture_text = 'DJI Pilot 2 mapping route'
+        elif self._mission_type() == 'full':
             capture_text = 'Capture: automatic (photo per waypoint)'
         else:
             capture_text = f'Interval: {self.photoIntervalSpin.value():.1f} s'
+        pilot2 = ('\n\nImport it in DJI Pilot 2 on the controller.'
+                  if self._is_enterprise() else '')
         reply = QMessageBox.information(
             self, 'Export Complete',
             f'Missions: {n}  ·  Waypoints: {total_wp:,}  ·  {capture_text}\n\n'
-            f'{saved_text}\n\nOpen the folder?',
+            f'{saved_text}{pilot2}\n\nOpen the folder?',
             _MB_YES | _MB_NO, _MB_YES,
         )
         if reply == _MB_YES:
@@ -5018,7 +5345,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                     side_overlap=self.sideOverlapSpin.value() / 100.0,
                     direction_deg=direction,
                     margin_m=self.marginSpin.value(),
-                    drone_specs=registry.get(drone).grid_specs(),
+                    drone_specs=self._selected_drone().grid_specs(),
                     densify_spacing=densify,
                 )
                 waypoints.extend(wps)
@@ -5053,7 +5380,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 shot_spacing_m=shot_spacing_m,
                 side_overlap=self.sideOverlapSpin.value() / 100.0,
                 buffer_m=self.bufferSpin.value(),
-                drone_specs=registry.get(drone).grid_specs(),
+                drone_specs=self._selected_drone().grid_specs(),
                 densify_spacing=densify,
             )
         except ValueError as exc:
@@ -5135,7 +5462,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         densify = self._full_auto_spacing() if full else None
         shot = self._corridor_shot_spacing()
         altitude = self.altitudeSpin.value()
-        specs = registry.get(drone).grid_specs()
+        specs = self._selected_drone().grid_specs()
         side = self.sideOverlapSpin.value() / 100.0
         buf = self.bufferSpin.value()
         maxwp = self.maxWaypointsSpin.value()

@@ -106,6 +106,13 @@ def test_shared_planning_dispatch_and_failure_without_qgis():
     planner._mission_type = lambda: 'full'
     planner._path_curved = lambda: True
     planner._front_overlap_fraction = lambda: .7
+    planner._is_enterprise = lambda: False
+    planner._selected_drone = lambda: 'DJI Mini 4 Pro'
+    planner._sensor_name = lambda: None
+    planner._photo_mode = lambda: 'time'
+    planner._survey_line = None
+    for name in ('bufferSpin', 'crossHatchCheck'):
+        setattr(planner, name, widget)
     assert namespace['_uses_shared_planning'](planner)
     planner._planning.result = {'route': {'waypoints': [{'heading_deg': 180}]}}
     assert namespace['_export_settings'](planner).headings == (180,)

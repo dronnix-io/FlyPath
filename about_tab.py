@@ -46,13 +46,15 @@ AVAILABLE = (
     'Takeoff Zone and contours.',
     'Splitting into flights by battery and waypoint limits.',
     'Export as DJI WPML KMZ files, or straight onto the DJI RC.',
+    '<b>Enterprise drones</b> (DJI Pilot 2): Matrice 4E, Matrice 4T and Mavic 3 '
+    'Multispectral, as DJI mapping routes or waypoint missions, saved or sent '
+    'to the DJI RC Plus.',
     'Saving and opening missions on FlyPath.io.',
     '<b>Windows and Linux</b>, on QGIS 3.34 or later and QGIS 4.',
 )
 
 COMING = (
     '<b>Cloud 2D maps and 3D models</b> on FlyPath.io, for the missions you have flown.',
-    '<b>Enterprise drone support</b>.',
     '<b>Large survey area splitting</b>.',
     '<b>A mobile app</b>.',
     '<b>AI features</b>.',

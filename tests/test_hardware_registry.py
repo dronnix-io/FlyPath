@@ -82,12 +82,11 @@ def test_speed_range():
     assert registry.get('DJI Mini 5 Pro').speed_range() == (1.0, 15.0)
 
 
-def test_unavailable_drone_hidden_from_list_but_still_registered():
-    # The Matrice 4E is kept in the registry (writer/tests use it) but hidden
-    # from the UI list until verified.
-    assert 'DJI Matrice 4E' not in registry.names()
-    assert registry.has('DJI Matrice 4E')
-    assert registry.get('DJI Matrice 4E').available is False
+def test_ui_lists_only_available_drones():
+    # The enterprise drones are offered now that their Pilot 2 codes are
+    # confirmed from native missions.
+    for name in ('DJI Matrice 4E', 'DJI Matrice 4T', 'DJI Mavic 3 Multispectral'):
+        assert name in registry.names()
     # Every name offered in the UI is an available drone.
     assert all(registry.get(n).available for n in registry.names())
 
@@ -110,17 +109,31 @@ def test_new_consumer_drones_use_the_shared_mini_enum():
             f'test if a field report forces a model-specific value')
 
 
-def test_every_consumer_drone_maps_to_a_website_drone_code():
+def test_every_drone_maps_to_a_website_drone_code():
     # The website sync (flypath_sync.py) pushes/pulls missions by the website's
-    # own drone code, and reads it from here. A consumer drone without one could
-    # not be sent at all; the enterprise Matrice 4E is not offered on the
-    # website, so it has none on purpose.
+    # own drone code, and the shared engine plans by the same code, so every
+    # drone (enterprise too) needs one.
     for d in registry.all_drones():
-        if d.category == 'consumer':
-            assert d.website_code, f'{d.name}: missing website_code'
-            assert registry.name_for_website_code(d.website_code) == d.name
-        else:
-            assert d.website_code is None, f'{d.name}: unexpected website_code'
+        assert d.website_code, f'{d.name}: missing website_code'
+        assert registry.name_for_website_code(d.website_code) == d.name
+
+
+def test_multi_sensor_enterprise_drones():
+    m4t = registry.get('DJI Matrice 4T')
+    assert m4t.category == 'enterprise'
+    assert [s.name for s in m4t.available_sensors()] == ['Wide', 'IR', 'Wide + IR']
+    assert m4t.camera is m4t.sensors[0]
+    ir = m4t.sensor_by_name('IR')
+    assert (ir.image_format, ir.payload_enum, ir.payload_sub_enum) == ('ir', 89, 2)
+    assert ir.max_speed_ms == 7.2
+    # The engine plans each sensor by its own profile code.
+    assert m4t.profile_code('IR') == 'matrice4t-ir'
+    assert m4t.profile_code() == 'matrice4t-wide'
+    # A single-camera drone plans by the drone's own code.
+    m4e = registry.get('DJI Matrice 4E')
+    assert m4e.available_sensors() == (m4e.camera,)
+    assert m4e.profile_code() == m4e.website_code == 'matrice4e'
+    assert registry.get('DJI Mini 4 Pro').profile_code() == 'mini4pro'
 
 
 def test_website_codes_are_unique_and_match_the_live_site():

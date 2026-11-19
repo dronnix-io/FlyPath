@@ -55,6 +55,21 @@ class MissionSpec:
     headings: list = None
     # Camera pitch per waypoint (multi-ring orbits); None uses gimbal_pitch.
     gimbal_pitches: list = None
+    # ── Enterprise (DJI Pilot 2) only; ignored by the consumer writer ──
+    # 'system': a mapping template Pilot 2 lays out itself (area, or linear
+    # when `line` is set). 'waypoint': fly exactly these waypoints with a photo
+    # at each one.
+    enterprise_mode: str = 'system'
+    # The selected sensor's label (multi-sensor drones); None = default camera.
+    sensor_name: str = None
+    # System-mode photo trigger: 'time' or 'distance' (Pilot 2 shootType).
+    shoot_type: str = 'time'
+    # System-mode corridor: centre line [(lon, lat), ...] and the half-width
+    # covered each side (metres). With a line, the route is mappingStrip.
+    line: list = None
+    buffer_m: float = 0.0
+    # System-mode area route: Pilot 2's double grid (cross-hatch).
+    cross_hatch: bool = False
 
 
 def esc(text):
