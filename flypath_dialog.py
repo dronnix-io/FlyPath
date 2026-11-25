@@ -2180,6 +2180,14 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             system = self._enterprise_system()
             self.waypointsLabel.setVisible(not system)
             self._hudCaptions['waypointsLabel'].setVisible(not system)
+            if not hasattr(self, '_batteries_tip'):
+                self._batteries_tip = self.batteriesLabel.toolTip()
+            self.batteriesLabel.setToolTip(
+                'A close estimate of the batteries DJI Pilot 2 needs: each one '
+                'climbs, flies to the route or to where the last one stopped, '
+                'flies home and lands, within the usable battery time. Pilot 2 '
+                'resumes the route after a swap. Wind and temperature change '
+                'real use.' if system else self._batteries_tip)
             self._position_hud()
             self._hud.show()
             self._hud.raise_()
