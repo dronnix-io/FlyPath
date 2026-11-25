@@ -144,9 +144,10 @@ _COMPASS = ('N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW')
 _OBLIQUE_PASS_NAMES = {'nadir': 'Nadir', 'grid': 'Grid', 'cross_grid': 'Cross grid'}
 # Shown after sending an AGL (terrain follow) System route to the controller.
 _AGL_PILOT2_NOTE = (
-    '\n\nAltitude Mode is AGL (terrain follow): before flying, open the mission '
-    'in Pilot 2, change a setting and change it back, then save, so Pilot 2 '
-    'builds the terrain-following route.')
+    '\n\nAltitude Mode is AGL (terrain follow). Before flying: open the mission '
+    'in Pilot 2, add a DSM file in its altitude settings (download it from the '
+    'internet), then save. Pilot 2 then builds the terrain-following heights; '
+    'until then the mission holds a flat route.')
 
 
 def _format_duration(seconds):
@@ -1553,9 +1554,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             'How DJI Pilot 2 holds the altitude. ALT: the altitude is above the '
             'takeoff point and the route is flat. AGL: terrain follow; the drone '
             'keeps this height above the ground, using terrain data Pilot 2 '
-            'downloads. With AGL, open the mission in Pilot 2, change a setting '
-            'and change it back, then save, so Pilot 2 builds the terrain route '
-            'before flying. FlyPath\'s stats are for a flat route.')
+            'downloads. With AGL, open the mission in Pilot 2, add a DSM file '
+            '(download it from the internet) and save before flying, so Pilot 2 '
+            'builds the terrain heights. FlyPath\'s stats are for a flat route.')
         form.addRow('Altitude Mode', self.altitudeModeCombo)
         self._set_row_visible(form, self.altitudeModeCombo, False)   # System 2D only
 
