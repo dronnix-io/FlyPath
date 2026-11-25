@@ -72,6 +72,9 @@ class MissionSpec:
     # direction_deg (Pilot 2's clockwise bearing), shoot_interval_s, distance_m
     # and duration_s, written as they are. None derives what it can.
     dji_route: dict = None
+    # System-mode area route altitude: 'alt' (above takeoff) or 'agl' (Pilot 2
+    # terrain follow, surface follow from its own terrain data).
+    altitude_mode: str = 'alt'
 
 
 def esc(text):

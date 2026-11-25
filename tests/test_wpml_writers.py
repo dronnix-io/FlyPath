@@ -393,6 +393,17 @@ def test_enterprise_speed_keeps_its_decimals():
             assert set(_tags(wl, 'waypointSpeed')) == {expected}, (mode, speed)
 
 
+def test_system_agl_writes_pilot2_terrain_follow():
+    """AGL is Pilot 2's surface follow, written as in its own area routes."""
+    tpl, _ = _ent_files(altitude_mode='agl')
+    assert _tags(tpl, 'surfaceFollowModeEnable') == ['1']
+    assert _tags(tpl, 'isRealtimeSurfaceFollow') == ['0']
+    assert _tags(tpl, 'surfaceRelativeHeight') == ['90']
+    assert _tags(tpl, 'heightMode') == ['relativeToStartPoint']
+    tpl, _ = _ent_files()
+    assert 'surfaceFollowModeEnable' not in tpl
+
+
 def test_waypoint_mode_still_stops_at_every_point():
     _, wl = _ent_files(enterprise_mode='waypoint', capture_mode='full')
     assert 'coordinateTurn' not in wl

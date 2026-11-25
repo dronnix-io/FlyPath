@@ -398,6 +398,13 @@ def _template_kml(drone, spec, mission_config, ts_ms, front_pct, side_pct):
     coords = '\n'.join(f'                {lon:.9f},{lat:.9f},0'
                        for lon, lat in spec.polygon)
     alt = spec.altitude_m
+    # AGL: Pilot 2's terrain follow (surface follow), as in its own area routes.
+    # No terrain file is included; Pilot 2 uses the data it downloads.
+    surface = (f'''
+        <wpml:surfaceFollowModeEnable>1</wpml:surfaceFollowModeEnable>
+        <wpml:isRealtimeSurfaceFollow>0</wpml:isRealtimeSurfaceFollow>
+        <wpml:surfaceRelativeHeight>{alt:.0f}</wpml:surfaceRelativeHeight>'''
+               if spec.altitude_mode == 'agl' else '')
     return f'''<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2" xmlns:wpml="{_NS}">
   <Document>
@@ -411,7 +418,7 @@ def _template_kml(drone, spec, mission_config, ts_ms, front_pct, side_pct):
       <wpml:waylineCoordinateSysParam>
         <wpml:coordinateMode>WGS84</wpml:coordinateMode>
         <wpml:heightMode>relativeToStartPoint</wpml:heightMode>
-        <wpml:globalShootHeight>{alt:.0f}</wpml:globalShootHeight>
+        <wpml:globalShootHeight>{alt:.0f}</wpml:globalShootHeight>{surface}
       </wpml:waylineCoordinateSysParam>
       <wpml:autoFlightSpeed>{_decimal(spec.speed_ms)}</wpml:autoFlightSpeed>
       <Placemark>

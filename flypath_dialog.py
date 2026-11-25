@@ -142,6 +142,11 @@ OBLIQUE_LABEL = 'Oblique Mapping'
 _GEOD = Geod(ellps='WGS84')
 _COMPASS = ('N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW')
 _OBLIQUE_PASS_NAMES = {'nadir': 'Nadir', 'grid': 'Grid', 'cross_grid': 'Cross grid'}
+# Shown after sending an AGL (terrain follow) System route to the controller.
+_AGL_PILOT2_NOTE = (
+    '\n\nAltitude Mode is AGL (terrain follow): before flying, open the mission '
+    'in Pilot 2, change a setting and change it back, then save, so Pilot 2 '
+    'builds the terrain-following route.')
 
 
 def _format_duration(seconds):
@@ -1539,6 +1544,21 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         form.addRow('Altitude', self.altitudeSpin)
         self._build_low_altitude_rows(form)   # opt-in below the usual minimum
 
+        # Enterprise System 2D: how DJI Pilot 2 holds the altitude. AGL is Pilot
+        # 2's terrain follow, from the terrain data it downloads itself.
+        self.altitudeModeCombo = QComboBox()
+        self.altitudeModeCombo.addItem('ALT: above takeoff', 'alt')
+        self.altitudeModeCombo.addItem('AGL: terrain follow', 'agl')
+        self._tip(self.altitudeModeCombo,
+            'How DJI Pilot 2 holds the altitude. ALT: the altitude is above the '
+            'takeoff point and the route is flat. AGL: terrain follow; the drone '
+            'keeps this height above the ground, using terrain data Pilot 2 '
+            'downloads. With AGL, open the mission in Pilot 2, change a setting '
+            'and change it back, then save, so Pilot 2 builds the terrain route '
+            'before flying. FlyPath\'s stats are for a flat route.')
+        form.addRow('Altitude Mode', self.altitudeModeCombo)
+        self._set_row_visible(form, self.altitudeModeCombo, False)   # System 2D only
+
         self.gsdSpin = QDoubleSpinBox()
         self.gsdSpin.setRange(0.10, 20.0)
         self.gsdSpin.setValue(1.0)
@@ -2655,6 +2675,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self.entSystemRadio.toggled.connect(self._on_enterprise_mode_changed)
         self._sensorGroup.buttonClicked.connect(self._on_sensor_changed)
         self.photoModeCombo.currentIndexChanged.connect(self._on_param_changed)
+        self.altitudeModeCombo.currentIndexChanged.connect(self._on_param_changed)
         self._orbit_connect_signals()
         self._panorama_connect_signals()
         self._low_altitude_connect_signals()
@@ -2887,6 +2908,13 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._apply_speed_range()
         self._on_param_changed()
 
+    def _altitude_mode(self):
+        """Pilot 2 altitude mode of an enterprise System 2D route: 'alt' (above
+        takeoff) or 'agl' (terrain follow); 'alt' for every other mission."""
+        if not (self._enterprise_system() and self._mission_kind() == '2d'):
+            return 'alt'
+        return self.altitudeModeCombo.currentData() or 'alt'
+
     def _photo_mode(self):
         """Pilot 2 shootType for System mode: 'time' or 'distance'."""
         return self.photoModeCombo.currentData() or 'time'
@@ -2916,6 +2944,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._set_row_visible(self._mission_form, self._captureRow, not enterprise)
         self._set_row_visible(self._mission_form, self._entModeRow, enterprise)
         self._set_row_visible(self._flight_form, self.photoModeCombo, ent_system)
+        self._set_row_visible(self._flight_form, self.altitudeModeCombo,
+                              ent_system and kind == '2d')
 
         splitting = not ent_system and kind != 'panorama'
         self._set_row_visible(self._organizer_form, self.splitCheck, splitting)
@@ -4937,6 +4967,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                   if corridor_route else None),
             buffer_m=self.bufferSpin.value() if corridor_route else 0.0,
             dji_route=self._dji_route() if enterprise else None,
+            altitude_mode=self._altitude_mode() if enterprise else 'alt',
             altitude_m=heights[0] if heights else self.altitudeSpin.value(),
             speed_ms=self.speedSpin.value(),
             finish_action=self.finishActionCombo.currentText(),
@@ -5169,7 +5200,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             QMessageBox.information(
                 self, 'Sent to DJI RC Plus',
                 f'Copied to the controller\'s Download folder:\n{listed}\n\n'
-                'On the controller, open DJI Pilot 2 and import it from Download.')
+                'On the controller, open DJI Pilot 2 and import it from Download.'
+                + (_AGL_PILOT2_NOTE if self._altitude_mode() == 'agl' else ''))
         elif code == controller_storage.PILOT2_NO_DEVICE:
             QMessageBox.warning(
                 self, 'Controller Not Found',
