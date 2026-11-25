@@ -2916,6 +2916,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         # DJI Pilot 2 flies a System route as one mission and has no splitting
         # for it, so the whole Mission Splitting card goes; Waypoint keeps it.
         self._splitCard.setVisible(not ent_system)
+        # One mission has no splits to share a takeoff; the setting is kept
+        # for the other modes.
+        self.sameTakeoffCheck.setVisible(not ent_system)
         if not ent_system and getattr(self, '_split_off_for_system', False):
             # Leaving System mode restores the splitting it turned off.
             self._split_off_for_system = False
