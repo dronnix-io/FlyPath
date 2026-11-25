@@ -383,6 +383,16 @@ def test_system_interval_keeps_full_precision():
     assert abs(float(_tags(wl, 'minShootInterval')[0]) - expected) < 1e-6
 
 
+def test_enterprise_speed_keeps_its_decimals():
+    """Pilot 2 takes fractional speeds; rounding sent 7.5 m/s as 8 and 0.1 as 0."""
+    for mode, capture in (('system', 'semi'), ('waypoint', 'full')):
+        for speed in (0.1, 7.5, 21.0):
+            tpl, wl = _ent_files(enterprise_mode=mode, capture_mode=capture, speed_ms=speed)
+            expected = {0.1: '0.1', 7.5: '7.5', 21.0: '21'}[speed]
+            assert set(_tags(tpl + wl, 'autoFlightSpeed')) == {expected}, (mode, speed)
+            assert set(_tags(wl, 'waypointSpeed')) == {expected}, (mode, speed)
+
+
 def test_waypoint_mode_still_stops_at_every_point():
     _, wl = _ent_files(enterprise_mode='waypoint', capture_mode='full')
     assert 'coordinateTurn' not in wl

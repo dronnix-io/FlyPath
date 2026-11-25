@@ -185,7 +185,7 @@ def _write_waypoint_mission(drone, spec, filepath, ts_ms):
         <wpml:coordinateMode>WGS84</wpml:coordinateMode>
         <wpml:heightMode>relativeToStartPoint</wpml:heightMode>
       </wpml:waylineCoordinateSysParam>
-      <wpml:autoFlightSpeed>{spec.speed_ms:.0f}</wpml:autoFlightSpeed>
+      <wpml:autoFlightSpeed>{_decimal(spec.speed_ms)}</wpml:autoFlightSpeed>
       <wpml:globalHeight>{spec.altitude_m:.0f}</wpml:globalHeight>
       <wpml:caliFlightEnable>0</wpml:caliFlightEnable>
       <wpml:gimbalPitchMode>{pitch_mode}</wpml:gimbalPitchMode>
@@ -216,7 +216,7 @@ def _write_waypoint_mission(drone, spec, filepath, ts_ms):
       <wpml:waylineId>0</wpml:waylineId>
       <wpml:distance>0</wpml:distance>
       <wpml:duration>0</wpml:duration>
-      <wpml:autoFlightSpeed>{spec.speed_ms:.0f}</wpml:autoFlightSpeed>
+      <wpml:autoFlightSpeed>{_decimal(spec.speed_ms)}</wpml:autoFlightSpeed>
 {_start_action_group(cam, spec.gimbal_pitch)}
 {wayline_marks}
     </Folder>
@@ -345,7 +345,7 @@ def _template_waypoint(idx, lon, lat, alt, speed, action_group,
         <wpml:height>{h}</wpml:height>
         <wpml:useGlobalHeight>{1 if height is None else 0}</wpml:useGlobalHeight>
         <wpml:useGlobalSpeed>1</wpml:useGlobalSpeed>
-        <wpml:waypointSpeed>{speed:.0f}</wpml:waypointSpeed>
+        <wpml:waypointSpeed>{_decimal(speed)}</wpml:waypointSpeed>
 {heading_xml}
         <wpml:useGlobalTurnParam>1</wpml:useGlobalTurnParam>
         <wpml:useStraightLine>1</wpml:useStraightLine>{pitch_xml}
@@ -371,7 +371,7 @@ def _mission_config_xml(drone, spec, take_off_ref=None):
       <wpml:exitOnRCLost>{exit_on_rc_lost}</wpml:exitOnRCLost>
       <wpml:executeRCLostAction>{rc_lost_action}</wpml:executeRCLostAction>
       <wpml:takeOffSecurityHeight>{spec.altitude_m:.0f}</wpml:takeOffSecurityHeight>{ref}
-      <wpml:globalTransitionalSpeed>{spec.speed_ms:.0f}</wpml:globalTransitionalSpeed>
+      <wpml:globalTransitionalSpeed>{_decimal(spec.speed_ms)}</wpml:globalTransitionalSpeed>
       <wpml:droneInfo>
         <wpml:droneEnumValue>{drone.drone_enum}</wpml:droneEnumValue>
         <wpml:droneSubEnumValue>{drone.drone_sub_enum}</wpml:droneSubEnumValue>
@@ -411,7 +411,7 @@ def _template_kml(drone, spec, mission_config, ts_ms, front_pct, side_pct):
         <wpml:heightMode>relativeToStartPoint</wpml:heightMode>
         <wpml:globalShootHeight>{alt:.0f}</wpml:globalShootHeight>
       </wpml:waylineCoordinateSysParam>
-      <wpml:autoFlightSpeed>{spec.speed_ms:.0f}</wpml:autoFlightSpeed>
+      <wpml:autoFlightSpeed>{_decimal(spec.speed_ms)}</wpml:autoFlightSpeed>
       <Placemark>
         <wpml:caliFlightEnable>0</wpml:caliFlightEnable>
         <wpml:elevationOptimizeEnable>0</wpml:elevationOptimizeEnable>
@@ -483,7 +483,7 @@ def _template_kml_strip(drone, spec, mission_config, ts_ms, front_pct, side_pct)
         <wpml:heightMode>relativeToStartPoint</wpml:heightMode>
         <wpml:globalShootHeight>{alt:.0f}</wpml:globalShootHeight>
       </wpml:waylineCoordinateSysParam>
-      <wpml:autoFlightSpeed>{spec.speed_ms:.0f}</wpml:autoFlightSpeed>
+      <wpml:autoFlightSpeed>{_decimal(spec.speed_ms)}</wpml:autoFlightSpeed>
       <Placemark>
         <wpml:caliFlightEnable>0</wpml:caliFlightEnable>
         <wpml:elevationOptimizeEnable>0</wpml:elevationOptimizeEnable>
@@ -692,7 +692,7 @@ def _placemark(idx, lon, lat, alt, speed, action_groups_xml,
         </Point>
         <wpml:index>{idx}</wpml:index>
         <wpml:executeHeight>{h}</wpml:executeHeight>
-        <wpml:waypointSpeed>{speed:.0f}</wpml:waypointSpeed>
+        <wpml:waypointSpeed>{_decimal(speed)}</wpml:waypointSpeed>
 {_heading_param(heading, 8)}
         <wpml:waypointTurnParam>
           <wpml:waypointTurnMode>toPointAndStopWithDiscontinuityCurvature</wpml:waypointTurnMode>
@@ -720,7 +720,7 @@ def _route_placemark(idx, lon, lat, alt, speed, action_groups_xml, heading, stop
         </Point>
         <wpml:index>{idx}</wpml:index>
         <wpml:executeHeight>{alt:.0f}</wpml:executeHeight>
-        <wpml:waypointSpeed>{speed:.0f}</wpml:waypointSpeed>
+        <wpml:waypointSpeed>{_decimal(speed)}</wpml:waypointSpeed>
         <wpml:waypointHeadingParam>
           <wpml:waypointHeadingMode>followWayline</wpml:waypointHeadingMode>
           <wpml:waypointHeadingAngle>{angle}</wpml:waypointHeadingAngle>
@@ -772,7 +772,7 @@ def _waylines_wpml(drone, spec, mission_config, shoot_interval):
       <wpml:waylineId>0</wpml:waylineId>
       <wpml:distance>{_decimal(route.get('distance_m', 0))}</wpml:distance>
       <wpml:duration>{_decimal(route.get('duration_s', 0))}</wpml:duration>
-      <wpml:autoFlightSpeed>{spec.speed_ms:.0f}</wpml:autoFlightSpeed>
+      <wpml:autoFlightSpeed>{_decimal(spec.speed_ms)}</wpml:autoFlightSpeed>
 {_start_action_group(cam, spec.gimbal_pitch)}
       <wpml:realTimeFollowSurfaceByFov>0</wpml:realTimeFollowSurfaceByFov>
 {marks}
