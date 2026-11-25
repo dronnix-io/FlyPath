@@ -2,7 +2,8 @@
 wpml/enterprise.py
 ------------------
 Mission writer for DJI enterprise drones flown from DJI Pilot 2 (Matrice 4E,
-Matrice 4T, Mavic 3 Multispectral).
+4T, 4D and 4TD, Matrice 3D and 3TD, Matrice 30 and 30T, Mavic 3E, 3T and 3
+Multispectral).
 
 Native WPML, namespace http://www.dji.com/wpmz/1.0.6. Two kinds of mission:
 

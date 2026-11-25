@@ -1229,8 +1229,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             'Consumer drones (DJI Fly: Mini, Air, Mavic) fly the waypoint '
             'missions FlyPath plans.')
         self._tip(self.platformEnterpriseRadio,
-            'Enterprise drones (DJI Pilot 2: Matrice 4E, Matrice 4T, Mavic 3 '
-            'Multispectral) fly a DJI mapping route (System) or FlyPath\'s '
+            'Enterprise drones (DJI Pilot 2: Matrice 4, Matrice 3D, Matrice 30 '
+            'and Mavic 3 Enterprise series) fly a DJI mapping route (System) '
+            'or FlyPath\'s '
             'waypoints (Waypoint).')
         platform_row = QWidget()
         platform_layout = QHBoxLayout(platform_row)

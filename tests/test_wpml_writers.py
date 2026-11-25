@@ -295,6 +295,34 @@ def test_enterprise_mapping2d_structure():
     assert 'startTimeLapse' in wl
 
 
+# DJI WPML codes: (drone enum, drone sub enum, payload enum).
+NEW_ENTERPRISE_DRONES = {
+    'DJI Matrice 4D': (100, 0, 98), 'DJI Matrice 4TD': (100, 0, 99),
+    'DJI Mavic 3E': (77, 0, 66), 'DJI Mavic 3T': (77, 1, 67),
+    'DJI Matrice 3D': (91, 0, 80), 'DJI Matrice 3TD': (91, 1, 81),
+    'DJI Matrice 30': (67, 0, 52), 'DJI Matrice 30T': (67, 1, 53),
+}
+
+
+def test_new_enterprise_drones_write_their_dji_codes():
+    for name, (enum, sub, payload) in NEW_ENTERPRISE_DRONES.items():
+        drone = registry.get(name)
+        assert drone.category == 'enterprise' and name in registry.names()
+        for sensor in drone.available_sensors():
+            for mode in ('system', 'waypoint'):
+                path = _write(drone, _ent_spec(
+                    enterprise_mode=mode, sensor_name=sensor.name,
+                    capture_mode='full' if mode == 'waypoint' else 'semi'))
+                with zipfile.ZipFile(path) as z:
+                    tpl = z.read('wpmz/template.kml').decode('utf-8')
+                    wl = z.read('wpmz/waylines.wpml').decode('utf-8')
+                for text in (tpl, wl):
+                    assert f'<wpml:droneEnumValue>{enum}</wpml:droneEnumValue>' in text, (name, mode)
+                    assert f'<wpml:droneSubEnumValue>{sub}</wpml:droneSubEnumValue>' in text, (name, mode)
+                assert f'<wpml:payloadEnumValue>{payload}</wpml:payloadEnumValue>' in tpl, (name, mode)
+                assert sensor.image_format in tpl + wl, (name, sensor.name, mode)
+
+
 def test_enterprise_requires_polygon():
     drone = registry.get('DJI Matrice 4E')
     try:

@@ -46,7 +46,8 @@ AVAILABLE = (
     'Takeoff Zone and contours.',
     'Splitting into flights by battery and waypoint limits.',
     'Export as DJI WPML KMZ files, or straight onto the DJI RC.',
-    '<b>Enterprise drones</b> (DJI Pilot 2): Matrice 4E, Matrice 4T and Mavic 3 '
+    '<b>Enterprise drones</b> (DJI Pilot 2): Matrice 4E, 4T, 4D and 4TD, '
+    'Matrice 3D and 3TD, Matrice 30 and 30T, and Mavic 3E, 3T and 3 '
     'Multispectral, as DJI mapping routes or waypoint missions, saved or sent '
     'to the DJI RC Plus.',
     'Saving and opening missions on FlyPath.io.',
