@@ -166,7 +166,7 @@ Set under **Adv. Mission Organizers > Route Options** (2D Mapping only). It flie
 
 ### Reverse route
 
-Starts the mission from the other end. In Oblique Mapping each pass starts from its other end; in Orbit the rings are flown counterclockwise.
+Starts the mission from the other end. In 2D and Corridor Mapping the whole route is flown backwards, starting where it used to end; in Oblique Mapping each pass starts from its other end; in Orbit the rings are flown counterclockwise. It works with terrain follow, which then measures heights from the new start.
 
 ---
 
@@ -179,6 +179,10 @@ Tick **Terrain follow** under Route Options. Each waypoint's height changes so t
 - **Full:** a height is set at every photo.
 - **Semi:** a waypoint is added along a line only where the ground has risen or fallen by more than the **Terrain Tolerance**.
 - **Oblique:** the height follows the higher of the ground below the drone and the ground the tilted camera looks at, so the drone never gets low over rising ground.
+- **Orbit:** every waypoint holds its ring's altitude above the ground below it, so a ring on a slope follows the ground around the object.
+- **Panorama:** all the photos of a point are taken at one height, the altitude above the ground at that point.
+
+With terrain follow on, Orbit and Panorama also show the **DEM** and the **Takeoff Zone**, since heights are measured from the ground at the first waypoint.
 
 ![Terrain follow: extra waypoints added along the lines where the ground changes](docs/images/terrain_follow.png)
 
@@ -376,7 +380,13 @@ Open the **My missions** tab and click **Connect account**. Paste the token from
 - If someone changed the mission on the website after you opened it, FlyPath does not overwrite their work. It asks whether to load the latest version, save yours as a copy, or cancel; your local plan is kept.
 - Projects are created and renamed on the website.
 
-**What syncs:** 2D, Corridor, Orbit (with rings and splitting), Oblique and Panorama missions with the consumer drones FlyPath supports. A few cases do not open in QGIS yet: reversed corridor routes, terrain-follow routes and routes from older versions stay on the website. Oblique missions with terrain follow stay local for now: export them, or turn terrain follow off before saving.
+**What syncs:** 2D, Corridor, Orbit (with rings, splitting, and terrain follow), Oblique and Panorama missions with the consumer drones FlyPath supports. Reversed routes from older versions do not open in QGIS yet and stay on the website. Oblique and Panorama missions with terrain follow stay local for now: export them, or turn terrain follow off before saving.
+
+For 2D, Corridor, Oblique, and terrain-following Orbit missions, sync also carries **Launch Offset** as `settings.launch_offset_m` (metres, -50 to 50). Older missions without the field use zero. The plugin sends zero explicitly when clearing a saved offset. Positive values mean the takeoff point is higher than the reference ground, so export subtracts that offset from waypoint heights. Flat Orbit and Panorama missions send zero; Panorama terrain-following missions remain local. The plugin advertises `launch-offset-v1` in `X-FlyPath-Sync-Capabilities` so the website can prevent older plugins from opening or changing missions with a nonzero offset.
+
+Sync also carries **Same takeoff for all splits** as `settings.takeoff_reference`: `shared` uses the ground elevation at the first waypoint of the full flown route (after reversal) for every split, while `per_flight` uses the ground elevation at each flight's first waypoint. Older website missions without this field use `per_flight`; new local plugin missions still default to `shared`. The setting is sent for every syncable mission type, though it has no effect while terrain follow is off. The plugin advertises `takeoff-reference-v1` in `X-FlyPath-Sync-Capabilities` so the website can guard terrain-following missions against clients that cannot preserve this choice.
+
+Terrain-following Orbit missions sync with their saved route, `settings.terrain_follow`, launch offset, and takeoff reference. The plugin advertises `orbit-terrain-v1` in `X-FlyPath-Sync-Capabilities` so the website can guard these missions against older clients. Local export still needs an available elevation source to calculate terrain heights.
 
 Not connected yet? The tab explains what an account adds and links to [flypath.io/register](https://flypath.io/register/).
 
@@ -392,10 +402,11 @@ Not connected yet? The tab explains what an account adds and links to [flypath.i
 | DJI Air 3 | Field-test reports wanted |
 | DJI Air 3S | Field-test reports wanted |
 | DJI Mavic 3 Classic | Field-test reports wanted |
+| DJI Mavic 3 Pro | Field-test reports wanted |
 | DJI Mavic 4 Pro | Field-test reports wanted |
 | DJI Lito X1 | Field-test reports wanted |
 
-> The standard DJI Mini 3 has no waypoint missions, so it is not supported. Of the Mavic 3 family only the single-camera Mavic 3 Classic is supported. On the Air 3, Air 3S and Mavic 4 Pro, select the wide (main) camera for mapping.
+> The standard DJI Mini 3 has no waypoint missions, so it is not supported. Of the Mavic 3 family the Mavic 3 Classic and Mavic 3 Pro are supported. On the Air 3, Air 3S, Mavic 3 Pro and Mavic 4 Pro, select the wide (main Hasselblad) camera for mapping. The Mavic 3 Classic and Mavic 3 Pro pair with a DJI RC, RC-N1 or RC Pro: use Save to computer if Send to DJI RC does not find the controller.
 
 If DJI Fly rejects a mission on one of the "reports wanted" drones, please [open an issue](https://github.com/dronnix-io/FlyPath/issues) so we can fix it.
 
@@ -456,9 +467,9 @@ Go to **Plugins > FlyPath > FlyPath**, or click the FlyPath icon in the toolbar.
 - Tested on Windows 10 / 11 and Linux. macOS is planned.
 - Sending to the RC needs a DJI RC2 over USB, with one existing DJI Fly mission for each flight you send.
 - Terrain follow uses a bare-earth elevation model of about 30 m, so it does not see trees or buildings. Heights are measured from takeoff at the first waypoint of each flight.
-- Oblique terrain follow works out where the camera looks at takeoff level, so on steep slopes the photo centres move a little. Oblique missions with terrain follow cannot be saved to flypath.io yet.
-- Orbit missions do not use terrain follow.
-- Panorama missions do not use terrain follow and work with DJI Fly drones only. FlyPath takes the photos; stitch them with panorama software.
+- Oblique terrain follow works out where the camera looks at takeoff level, so on steep slopes the photo centres move a little. Oblique, Orbit and Panorama missions with terrain follow cannot be saved to flypath.io yet.
+- Panorama terrain follow sets a height at each point only, so the drone climbs or descends in a straight line between points. Over a ridge between two points, keep a safe altitude.
+- Panorama missions work with DJI Fly drones only. FlyPath takes the photos; stitch them with panorama software.
 - Low-altitude missions (below 30 m for mapping, 10 m for Orbit and Panorama) cannot be saved to flypath.io yet. Export them as a KMZ or send them to the RC.
 - Corridor and 2D missions always look straight down. Mission Breaks go on the centre line's existing vertices.
 - The Mini 3 Pro mission settings are community-verified, not confirmed from a mission made on its controller.

@@ -1040,7 +1040,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._preview_ground     = []
         self._split_choice_required = False
         self._terrain_failed     = False
-        self._oblique_terrain    = None   # per-flight terrain waypoints and heights (oblique)
+        self._terrain_flights    = None   # per-flight terrain waypoints and heights (oblique, orbit, panorama)
         self._loading_mission    = False
         self._split_overridden   = False  # user typed a split count; stop auto-tracking
         self._setting_split      = False  # guard: programmatic splitSpin.setValue()
@@ -1817,16 +1817,18 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             'and battery use.')
         self.reverseRouteCheck = QCheckBox('Reverse route')
         self._tip(self.reverseRouteCheck,
-            'Start the mission from the opposite end. Available for 2D '
-            'missions without terrain follow, and for Oblique Mapping, where '
-            'each pass starts from its other end.')
+            'Start the mission from the opposite end. 2D and Corridor Mapping '
+            'fly the whole route backwards, from where it used to end; in '
+            'Oblique Mapping each pass starts from its other end. It works '
+            'with terrain follow: heights are measured from the new start.')
         self.terrainFollowCheck = QCheckBox('Terrain follow')
         self._tip(self.terrainFollowCheck,
             'Vary each waypoint height to hold a constant height above ground, '
             'using free global elevation data sampled on the fly (nothing is '
             'saved to disk). Full-automatic sets a height at every photo; '
             'semi-automatic adds waypoints along the flight lines where the '
-            'ground rises or falls by more than the tolerance. It follows the '
+            'ground rises or falls by more than the tolerance. Orbits and '
+            'panoramas set a height at every waypoint. It follows the '
             'bare-earth terrain, not trees or buildings, so keep a safe margin.')
         # Route options: Cross-hatch and Reverse route on one line, Terrain
         # follow under them, so they fit the column without widening the panel.
@@ -1996,6 +1998,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         # Tolerance, its GSD variance and the launch offset as labelled rows,
         # then the split option, so the section stays narrow.
         settings_form = QFormLayout()
+        self._takeoff_form = settings_form   # orbits and panoramas hide GSD Variance
         settings_form.setContentsMargins(0, 2, 0, 0)
         settings_form.setLabelAlignment(_AlignLeft | _AlignVCenter)
         settings_form.setSpacing(6)
@@ -3022,14 +3025,12 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         # Adv. Mission Organizers: cross-hatch is meaningless for a corridor; the
         # Mission Breaks tool only applies to corridors. Split Missions is a
         # minimum-flight count in both modes; corridor labels it 'Min Flights'.
-        # The route options share a row, so hide only the 2D-only checkboxes for
-        # corridors (terrain follow works with corridors and stays).
+        # The route options share a row, so hide only the 2D-only cross-hatch
+        # for corridors (reverse route and terrain follow work with corridors).
         self.crossHatchCheck.setVisible(mapping_2d)
-        self.reverseRouteCheck.setVisible(grid)
+        self.reverseRouteCheck.setVisible(grid or corridor)
         if not mapping_2d:
             self.crossHatchCheck.setChecked(False)
-        if corridor:
-            self.reverseRouteCheck.setChecked(False)
         self._set_row_visible(self._organizer_form, self.setBreaksBtn, corridor)
         split_lbl = self._row_label(self._organizer_form, self.splitSpin)
         if split_lbl is not None:
@@ -3053,11 +3054,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             'are listed.')
 
         # Orbit swaps the survey area for a centre point and its own controls.
-        # 2D terrain follow re-plans outside the engine, which cannot reverse
-        # it; oblique terrain heights are set on the engine route, so it can.
-        if mapping_2d and self.terrainFollowCheck.isChecked():
-            self.reverseRouteCheck.setChecked(False)
-        self.reverseRouteCheck.setEnabled(oblique or not self.terrainFollowCheck.isChecked())
+        # Reverse route works with terrain follow in every kind: 2D and
+        # corridor routes are reversed before their terrain heights, and the
+        # other kinds' heights are set on the reversed engine route.
         self._apply_panorama_layout(False)
         self._apply_orbit_layout(kind == 'orbit')
         if kind == 'panorama':
@@ -3099,8 +3098,11 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self.frontOverlapStack.setCurrentIndex(1 if full or self._is_enterprise() else 0)
         # The terrain tolerance only densifies in semi-automatic (full already has
         # a waypoint per photo); show it when terrain follow is on in semi mode.
+        # Orbit and panorama routes are not densified: an orbit has a waypoint
+        # at least every 15 m, and a panorama one at each of its points.
         self._set_row_visible(self._route_form, self.terrainToleranceSpin,
-                              self.terrainFollowCheck.isChecked() and not full)
+                              self.terrainFollowCheck.isChecked() and not full
+                              and self._mission_kind() not in ('orbit', 'panorama'))
         # The DEM feeds both terrain follow and the takeoff zone, so it stays
         # available even when terrain follow is off.
         self._set_row_visible(self._area_form, self.demCombo, True)
@@ -3114,14 +3116,13 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
     # ── Terrain follow ────────────────────────────────────────────────────
 
     def _on_terrain_toggled(self):
-        oblique = self._mission_kind() == 'oblique'
-        if self.terrainFollowCheck.isChecked() and not oblique:
-            self.reverseRouteCheck.setChecked(False)
-        self.reverseRouteCheck.setEnabled(
-            oblique or not self.terrainFollowCheck.isChecked())
+        # Reverse route (an orbit's direction) stays as it is: it works with
+        # terrain follow in every mission kind.
         # Retry a fresh network the next time it is turned on, and re-apply.
         self._terrain.clear()
         self._terrain_warned = False
+        if self._mission_kind() in ('orbit', 'panorama'):
+            self._apply_kind_layout()   # the Takeoff Zone shows with terrain follow
         self._apply_mission_type_capabilities()
         self._on_param_changed()
 
@@ -3214,16 +3215,68 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                                 'heights': heights_above_takeoff(elevations, altitude, base=base)})
             self._terrain_failed = False
         except (_TerrainError, ValueError) as exc:
-            self._terrain_failed = True
-            if not self._terrain_warned:
-                self._terrain_warned = True
-                QMessageBox.warning(
-                    self, 'Terrain Export Blocked',
-                    f'{exc}\n\nThe flat route can still be previewed, but export '
-                    'is blocked until terrain following can be prepared. '
-                    'Resolve the issue and preview again to retry.')
+            self._block_terrain_export(exc)
             return None
         return flights
+
+    def _point_terrain_flights(self, result):
+        """With terrain follow on, each orbit or panorama flight's waypoints and
+        their heights above its takeoff point, or None when off.
+
+        Each orbit waypoint keeps its altitude above the ground below it, as
+        in 2D Mapping, so a ring follows the ground around the object and
+        never gets low over rising ground. A multi-ring orbit keeps each
+        ring's own altitude. A panorama point's laps are only a few metres
+        across, so all its photos are taken at one height: the altitude above
+        the ground at the point. No waypoints are added, so the
+        headings, camera tilts and photo actions stay as planned: an orbit has
+        a waypoint at least every 15 m, and a panorama climbs or descends in a
+        straight line between its points. Takeoff is at each flight's first
+        waypoint, or the mission's first with Same takeoff for all splits. On
+        an elevation failure export is blocked and the pilot is warned once."""
+        if (result.get('operation') not in ('plan_orbit', 'plan_panorama')
+                or not self.terrainFollowCheck.isChecked()):
+            self._terrain_failed = False
+            return None
+        rows = result['route']['waypoints']
+        points = [(row['position']['longitude_deg'], row['position']['latitude_deg'])
+                  for row in rows]
+        places = points
+        if result['operation'] == 'plan_panorama':
+            centres = [(point['centre']['longitude_deg'], point['centre']['latitude_deg'])
+                       for point in result['panorama']['points']]
+            places = [centres[row['point_index']] for row in rows]
+        altitude = self.altitudeSpin.value()
+        altitudes = [row.get('altitude_m') or altitude for row in rows]
+        ground = {}
+        try:
+            for place in places:
+                if place not in ground:
+                    ground[place] = self._terrain.sample(*place)
+            elevations = [ground[place] for place in places]
+            flights = []
+            for flight in result['flights']:
+                start, end = flight['route_start_waypoint_index'], flight['route_end_waypoint_index']
+                base = elevations[0] if self.sameTakeoffCheck.isChecked() else elevations[start]
+                flights.append({'waypoints': points[start:end + 1],
+                                'heights': heights_above_takeoff(
+                                    elevations[start:end + 1], altitudes[start:end + 1], base=base)})
+            self._terrain_failed = False
+        except (_TerrainError, ValueError) as exc:
+            self._block_terrain_export(exc)
+            return None
+        return flights
+
+    def _block_terrain_export(self, exc):
+        """Mark terrain follow as failed, so export is blocked, and warn once."""
+        self._terrain_failed = True
+        if not self._terrain_warned:
+            self._terrain_warned = True
+            QMessageBox.warning(
+                self, 'Terrain Export Blocked',
+                f'{exc}\n\nThe flat route can still be previewed, but export '
+                'is blocked until terrain following can be prepared. '
+                'Resolve the issue and preview again to retry.')
 
     def _update_camera_info(self):
         drone = self.droneModelCombo.currentText()
@@ -3387,8 +3440,10 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         result = self._generate_waypoints()
         if result is None:
             return None
+        if self._planning.result:
+            return [list(mission) for mission in self._missions]
         waypoints, _ = result
-        if self._mission_kind() == 'corridor':
+        if self._mission_kind() == 'corridor' and not self._uses_shared_planning():
             missions_h = self._corridor_missions_with_heights()
         else:
             missions_h = self._missions_with_heights(waypoints, self._gen_elevations)
@@ -3748,13 +3803,15 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
     def _uses_shared_planning(self):
         kind = self._mission_kind()
-        return kind in ('orbit', 'oblique', 'panorama') or (kind == '2d' and not self.terrainFollowCheck.isChecked())
+        return kind in ('corridor', 'orbit', 'oblique', 'panorama') or (kind == '2d' and not self.terrainFollowCheck.isChecked())
 
     def _planning_request_from_ui(self):
         if self._mission_kind() == 'orbit':
             return self._orbit_request_from_ui()
         if self._mission_kind() == 'panorama':
             return self._panorama_request_from_ui()
+        if self._mission_kind() == 'corridor':
+            return self._corridor_request_from_ui()
         drone = self._selected_drone()
         if not drone.profile_code():
             raise ValueError('%s has no shared engine profile.' % drone.name)
@@ -3765,6 +3822,34 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 pattern='fast' if self.obliqueFastRadio.isChecked() else 'full',
                 **self._grid_controls(drone))
         return planning_adapter.build_request(**self._grid_controls(drone))
+
+    def _corridor_request_from_ui(self):
+        drone = self._selected_drone()
+        if not drone.profile_code():
+            raise ValueError('%s has no shared engine profile.' % drone.name)
+        try:
+            line = survey_geometry.line_vertices(self._survey_line, self._survey_line_crs)
+        except survey_geometry.MultipartLineError as exc:
+            raise ValueError('A shared corridor plan needs one centre line; this survey has '
+                             '%d separate lines. Plan them as separate missions.' % exc.args[0]) from None
+        return planning_adapter.build_corridor_request(
+            centre_line=[{'latitude_deg': lat, 'longitude_deg': lon} for lon, lat in line],
+            width_m=round(self.bufferSpin.value() * 2.0, 1),
+            break_indices=sorted(vertex for part, vertex in self._corridor_breaks if part == 0),
+            drone_profile_id=drone.profile_code(),
+            altitude_m=self.altitudeSpin.value(),
+            speed_m_s=self.speedSpin.value(),
+            side_overlap_ratio=self.sideOverlapSpin.value() / 100.0,
+            capture_mode=self._mission_type(),
+            front_overlap_ratio=self.frontOverlapSpin.value() / 100.0,
+            turn_style='curved' if self._path_curved() else 'straight',
+            finish_action=self.finishActionCombo.currentText(),
+            split_enabled=self.splitCheck.isChecked(),
+            requested_flights=self.splitSpin.value() if self.splitCheck.isChecked() else 1,
+            max_waypoints_per_flight=self.maxWaypointsSpin.value(),
+            reverse_route=self.reverseRouteCheck.isChecked(),
+            locations=self._planning.locations,
+        )
 
     def _grid_controls(self, drone):
         """The survey grid controls shared by 2D and oblique requests.
@@ -3809,8 +3894,12 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._shot_spacing_m = result['capture']['shot_spacing_m']
         self._missions = [flight['waypoints'] for flight in flights]
         self._gen_elevations = None
+        if request.get('operation') == 'plan_corridor':
+            self._terrain_flights = self._saved_corridor_terrain_flights(request, result)
         stats = result['statistics']
         self.coverageLabel.setText(f"{stats['survey_area_m2'] / 10_000:.1f} ha")
+        if request.get('operation') == 'plan_corridor':
+            self.corridorLengthLabel.setText(self._corridor_length_text())
         incomplete = not stats.get('estimates_complete', False)
         self.flightTimeLabel.setText(_format_duration(stats['known_estimated_seconds']))
         self.distanceLabel.setText(_format_distance(stats['known_distance_m']))
@@ -3849,29 +3938,53 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             self.directionSpin.blockSignals(blocked)
         return flights
 
+    def _saved_corridor_terrain_flights(self, request, result):
+        """Use saved engine elevations to prepare takeoff-relative export heights."""
+        return planning_adapter.corridor_flights_with_heights(
+            request, result,
+            takeoff_reference=('shared' if self.sameTakeoffCheck.isChecked()
+                               else 'per_flight'))
+
     def _plan_shared(self, silent=True):
         try:
             request = self._planning_request_from_ui()
+            if (request.get('operation') == 'plan_corridor'
+                    and self.terrainFollowCheck.isChecked()):
+                request['terrain_follow'] = {
+                    'tolerance_m': self.terrainToleranceSpin.value(),
+                }
+                places = planning_adapter.corridor_sample_points(request)
+                request['terrain_follow']['elevations_m'] = [
+                    self._terrain.sample(place['longitude_deg'], place['latitude_deg'])
+                    for place in places]
             result = planning_adapter.plan(request)
             self._apply_planning_result(request, result)
-            self._oblique_terrain = (self._oblique_terrain_flights(result)
-                                     if self._mission_kind() == 'oblique' else None)
-            if self._oblique_terrain:
+            kind = self._mission_kind()
+            self._terrain_flights = (
+                self._oblique_terrain_flights(result) if kind == 'oblique'
+                else self._point_terrain_flights(result) if kind in ('orbit', 'panorama')
+                else self._terrain_flights if kind == 'corridor'
+                else None)
+            if kind == 'corridor':
+                self._terrain_failed = False
+            if self._terrain_flights and kind == 'oblique':
                 # Terrain follow may add waypoints along the legs: preview and
                 # count the waypoints that will be flown.
-                self._missions = [plan['waypoints'] for plan in self._oblique_terrain]
+                self._missions = [plan['waypoints'] for plan in self._terrain_flights]
                 self.waypointsLabel.setText(
-                    f"{sum(len(plan['waypoints']) for plan in self._oblique_terrain):,}")
+                    f"{sum(len(plan['waypoints']) for plan in self._terrain_flights):,}")
             if (self._mission_kind() in ('orbit', 'panorama')
                     and not result['validation']['export_allowed']):
                 self._set_info(result['validation']['errors'][0]['message'])
             return result
-        except (ValueError, planning_adapter.PlanningError) as exc:
+        except (ValueError, planning_adapter.PlanningError, _TerrainError) as exc:
             self._planning.plan_failed()
-            self._oblique_terrain = None
+            self._terrain_flights = None
             self._waypoints = []
             self._missions = []
             self._shot_spacing_m = 0.0
+            if self._mission_kind() == 'corridor' and self.terrainFollowCheck.isChecked():
+                self._terrain_failed = True
             if not silent:
                 title = {'orbit': 'Cannot Plan Orbit', 'panorama': 'Cannot Plan Panorama'}.get(
                     self._mission_kind(), 'Cannot Plan Mission')
@@ -3959,9 +4072,6 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         if not self._has_survey_area(silent=True):
             self._clear_stats()
             return
-        if self._mission_kind() == 'corridor':
-            self._update_stats_corridor()
-            return
         if self._uses_shared_planning():
             if self._planning.locked:
                 return
@@ -4024,7 +4134,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
         # Terrain follow: densify the flight lines where the ground moves (semi)
         # or sample the dense route (full); waypoints/heights follow the terrain.
-        waypoints, self._live_elevations = self._apply_terrain(waypoints)
+        # Reverse route turns the route round first; flight lines keep their
+        # even leg positions, as each line has two end points.
+        waypoints, self._live_elevations = self._apply_terrain(self._flown_order(waypoints))
         self._live_waypoints = waypoints
 
         dist_m     = measure_route(turn_pts)
@@ -4241,7 +4353,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self.previewBtn.setText('Preview on Map')
         saved_visibility = preview_layers.visibility()
         self._on_clear_preview(reset_area=False)
-        if self._mission_kind() == 'corridor':
+        if self._mission_kind() == 'corridor' and not self._uses_shared_planning():
             missions_h = self._corridor_missions_with_heights()
             if not missions_h:
                 return
@@ -4253,8 +4365,11 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 return
             waypoints, shot_spacing_m = result
             if self._uses_shared_planning() and self._planning.result:
-                heights = self._oblique_preview_heights()
-                missions_h = [(part, heights[index] if heights else None, None)
+                heights = self._terrain_preview_heights()
+                grounds = (self._terrain_flights if self._mission_kind() == 'corridor'
+                           else None)
+                missions_h = [(part, heights[index] if heights else None,
+                               grounds[index]['ground'] if grounds else None)
                               for index, part in enumerate(self._missions)]
             else:
                 missions_h = self._missions_with_heights(
@@ -4296,14 +4411,18 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             self._shot_spacing_m = max(
                 self.speedSpin.value() * self.photoIntervalSpin.value(), 0.5)
             self._gen_elevations = self._live_elevations
-        heights = self._oblique_preview_heights() if shared else self._live_heights
-        ground = None if shared else self._live_ground
+        heights = self._terrain_preview_heights() if shared else self._live_heights
+        ground = ([plan['ground'] for plan in self._terrain_flights]
+                  if shared and self._mission_kind() == 'corridor' and self._terrain_flights
+                  else None if shared else self._live_ground)
         self._redraw_preview_layers(missions, heights, ground)
         self._show_corridor_band()   # keep the overlay in sync with the buffer
 
-    def _oblique_preview_heights(self):
-        """Each oblique flight's terrain heights for the preview, or None."""
-        terrain = self._oblique_terrain if self._mission_kind() == 'oblique' else None
+    def _terrain_preview_heights(self):
+        """Each oblique, orbit or panorama flight's terrain heights for the
+        preview, or None."""
+        terrain = (self._terrain_flights
+                   if self._mission_kind() in ('corridor', 'oblique', 'orbit', 'panorama') else None)
         if not terrain or len(terrain) != len(self._missions):
             return None
         return [plan['heights'] for plan in terrain]
@@ -4328,6 +4447,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._planning.clear_preview()
         self._shot_spacing_m = 0.0
         self._gen_elevations = None
+        self._terrain_flights = None
         # The takeoff zone and contours belong to the plan being cleared.
         self._on_clear_takeoff_zone()
         self._on_clear_contours()
@@ -4707,16 +4827,16 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
     def _export_settings(self, flight=None):
         """Snapshot export inputs from widgets before any destination work.
 
-        For an orbit or oblique mission, `flight` is one consumed engine flight:
-        its headings, heights and camera tilts go with it. Without it, the whole
-        route's."""
+        For an orbit, oblique or panorama mission, `flight` is one consumed
+        engine flight: its headings, heights and camera tilts go with it.
+        Without it, the whole route's."""
         orbit = self._mission_kind() == 'orbit'
         point = orbit or self._mission_kind() == 'panorama'    # no survey polygon
         headings = heights = pitches = None
-        if self._mission_kind() in ('orbit', 'oblique', 'panorama') and flight is not None:
+        if self._mission_kind() in ('corridor', 'orbit', 'oblique', 'panorama') and flight is not None:
             headings, heights, pitches = (
                 flight['headings'], flight['heights'], flight['gimbal_pitches'])
-            terrain = getattr(self, '_oblique_terrain', None)
+            terrain = getattr(self, '_terrain_flights', None)
             if self._mission_kind() == 'oblique' and terrain:
                 # Terrain follow may add waypoints along a leg; the pass heading
                 # and camera tilt hold for the whole flight.
@@ -4725,6 +4845,15 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 heights = plan['heights']
                 headings = [headings[0]] * count if headings else None
                 pitches = [pitches[0]] * count if pitches else None
+            elif terrain:
+                # Orbit and panorama terrain follow keeps the engine waypoints
+                # and their headings and tilts; only the heights change.
+                index = flight['flight']['index']
+                plan = terrain[index] if index < len(terrain) else None
+                if plan is None or len(plan['heights']) != len(flight['waypoints']):
+                    self._terrain_failed = True     # never export it flat instead
+                else:
+                    heights = plan['heights']
         elif orbit and self._planning.result:
             rows = self._planning.result['route']['waypoints']
             headings = [row['heading_deg'] for row in rows]
@@ -4763,8 +4892,10 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             margin_m=self.marginSpin.value(),
             capture_mode=self._mission_type(),
             curved_path=self._path_curved(),
-            # The launch offset lives in the Takeoff Zone group, hidden for orbits.
-            launch_offset_m=0.0 if point else self.launchOffsetSpin.value(),
+            # The launch offset lives in the Takeoff Zone group, which orbits
+            # and panoramas show only with terrain follow on.
+            launch_offset_m=(0.0 if point and not self.terrainFollowCheck.isChecked()
+                             else self.launchOffsetSpin.value()),
             headings=tuple(headings) if headings else None,
             heights=tuple(heights) if heights else None,
             gimbal_pitches=tuple(pitches) if pitches else None,
@@ -4871,7 +5002,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             self._export_enterprise(mission, [(route, None, None)])
             return
 
-        if self._mission_kind() == 'corridor':
+        if self._mission_kind() == 'corridor' and not self._planning.result:
             if (self._missions and len(self._preview_heights) == len(self._missions)
                     and len(self._preview_ground) == len(self._missions)):
                 missions_h = list(zip(self._missions, self._preview_heights,
@@ -4885,11 +5016,14 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             consumed = planning_adapter.consume_result(
                 self._planning.request, self._planning.result,
                 legacy_waypoints=[[lat, lon] for lon, lat in self._waypoints])
-            terrain = self._oblique_terrain if self._mission_kind() == 'oblique' else None
-            missions_h = [(terrain[index]['waypoints'] if terrain else flight['waypoints'], None, None)
+            terrain = (self._terrain_flights
+                       if self._mission_kind() in ('corridor', 'oblique') else None)
+            missions_h = [(terrain[index]['waypoints'] if terrain else flight['waypoints'],
+                           terrain[index]['heights'] if terrain and self._mission_kind() == 'corridor' else None,
+                           terrain[index]['ground'] if terrain and self._mission_kind() == 'corridor' else None)
                           for index, flight in enumerate(consumed)]
             flight_actions = [flight['actions'] for flight in consumed]
-            if self._mission_kind() in ('orbit', 'oblique', 'panorama'):
+            if self._mission_kind() in ('corridor', 'orbit', 'oblique', 'panorama'):
                 # Each orbit, oblique or panorama flight has its own headings,
                 # heights and tilts.
                 flight_settings = [self._export_settings(flight) for flight in consumed]
@@ -5314,8 +5448,6 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         and self._gen_elevations holds the parallel ground elevations.
         """
         self._gen_elevations = None
-        if self._mission_kind() == 'corridor':
-            return self._generate_corridor_waypoints()
         if self._uses_shared_planning():
             if self._plan_shared(silent=False) is None:
                 return None
@@ -5352,7 +5484,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         except ValueError as exc:
             QMessageBox.warning(self, 'Cannot Generate Grid', str(exc))
             return None
-        waypoints, self._gen_elevations = self._apply_terrain(waypoints)
+        waypoints, self._gen_elevations = self._apply_terrain(self._flown_order(waypoints))
         return waypoints, shot_spacing_m
 
     def _generate_corridor_waypoints(self):
@@ -5386,8 +5518,14 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         except ValueError as exc:
             QMessageBox.warning(self, 'Cannot Generate Corridor', str(exc))
             return None
-        waypoints, self._gen_elevations = self._apply_terrain(waypoints)
+        waypoints, self._gen_elevations = self._apply_terrain(self._flown_order(waypoints))
         return waypoints, shot_spacing_m
+
+    def _flown_order(self, waypoints):
+        """A route planned outside the engine, in the order it is flown:
+        backwards with Reverse route on, as flypath.io reverses it. Terrain
+        follow comes after, so heights are measured from the new start."""
+        return waypoints[::-1] if self.reverseRouteCheck.isChecked() else waypoints
 
     def _corridor_shot_spacing(self):
         """Along-track photo/interval spacing for the current corridor mode."""
@@ -5472,7 +5610,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         same_takeoff = self.sameTakeoffCheck.isChecked()
         shared_base = None
         out = []
-        for (pi, a, b) in groups:
+        # Reverse route flies the whole corridor backwards: the last stretch
+        # first, each one backwards.
+        for (pi, a, b) in self._flown_order(groups):
             sub = QgsGeometry.fromPolylineXY(parts[pi][a:b + 1])
             try:
                 wps, _ = generate_corridor_route(
@@ -5481,7 +5621,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                     buffer_m=buf, drone_specs=specs, densify_spacing=densify)
             except ValueError:
                 continue
-            wps, elevs = self._apply_terrain(wps)
+            wps, elevs = self._apply_terrain(self._flown_order(wps))
             if same_takeoff and shared_base is None and elevs and len(elevs) == len(wps):
                 shared_base = elevs[0]      # the corridor's first waypoint ground
             # Max Waypoints still applies: split this stretch's route by count so
