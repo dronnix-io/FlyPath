@@ -68,8 +68,6 @@ class MissionSpec:
     # covered each side (metres). With a line, the route is mappingStrip.
     line: list = None
     buffer_m: float = 0.0
-    # System-mode area route: Pilot 2's double grid (cross-hatch).
-    cross_hatch: bool = False
     # System-mode area route planned by the engine's DJI Pilot 2 rules:
     # direction_deg (Pilot 2's clockwise bearing), shoot_interval_s, distance_m
     # and duration_s, written as they are. None derives what it can.

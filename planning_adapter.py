@@ -108,7 +108,7 @@ def flypath_direction(dji_direction_deg):
 def build_enterprise_area_request(*, exterior, drone_profile_id, altitude_m, speed_m_s,
                                   side_overlap_ratio, front_overlap_ratio, margin_m,
                                   automatic_direction, direction_deg, shoot_type,
-                                  double_grid, finish_action):
+                                  finish_action, reverse_route=False):
     """An enterprise System 2D request for the engine's DJI Pilot 2 rules.
 
     `exterior` is the survey polygon's outer ring as (lon, lat) pairs: a Pilot 2
@@ -133,8 +133,8 @@ def build_enterprise_area_request(*, exterior, drone_profile_id, altitude_m, spe
         'direction': direction,
         'capture': {'mode': 'dji_interval', 'shoot_type': shoot_type,
                     'front_overlap_ratio': front_overlap_ratio},
-        'double_grid': bool(double_grid),
         'finish_action': FINISH_ACTIONS[finish_action],
+        'reverse_route': bool(reverse_route),
     }
 
 

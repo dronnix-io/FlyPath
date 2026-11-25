@@ -115,11 +115,17 @@ def write(drone, spec, filepath):
     front_pct = int(round(spec.front_overlap * 100))
     side_pct = int(round(spec.side_overlap * 100))
 
-    # Launch reference point (template.kml only): the centroid of the survey
-    # geometry, which is what a native Pilot 2 mission records as takeOffRefPoint.
+    # Launch reference point (template.kml only). Pilot 2 starts a rebuilt area
+    # route at the line end nearest it. The engine gives it for a planned route
+    # (moved to the new start of a reversed one); otherwise it is the centroid
+    # of the survey geometry.
     geom = spec.line if corridor else spec.polygon
-    ref_lat = sum(lat for _, lat in geom) / len(geom)
-    ref_lon = sum(lon for lon, _ in geom) / len(geom)
+    reference = (spec.dji_route or {}).get('takeoff_reference')
+    if reference:
+        ref_lat, ref_lon = reference['latitude_deg'], reference['longitude_deg']
+    else:
+        ref_lat = sum(lat for _, lat in geom) / len(geom)
+        ref_lon = sum(lon for lon, _ in geom) / len(geom)
     take_off_ref = f'{ref_lat:.6f},{ref_lon:.6f},0.000000'
     template_config = _mission_config_xml(drone, spec, take_off_ref)
     waylines_config = _mission_config_xml(drone, spec)
@@ -392,10 +398,6 @@ def _template_kml(drone, spec, mission_config, ts_ms, front_pct, side_pct):
     coords = '\n'.join(f'                {lon:.9f},{lat:.9f},0'
                        for lon, lat in spec.polygon)
     alt = spec.altitude_m
-    # Cross-hatch: Pilot 2's own double-grid switch (seen in a mission it
-    # re-saved). Written only when asked, pending a field check.
-    double_grid = ('\n        <wpml:doubleGridWaylineEnable>1</wpml:doubleGridWaylineEnable>'
-                   if spec.cross_hatch else '')
     return f'''<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2" xmlns:wpml="{_NS}">
   <Document>
@@ -423,7 +425,8 @@ def _template_kml(drone, spec, mission_config, ts_ms, front_pct, side_pct):
         <wpml:shootType>{'distance' if spec.shoot_type == 'distance' else 'time'}</wpml:shootType>
         <wpml:direction>{_dji_direction(spec)}</wpml:direction>
         <wpml:margin>{spec.margin_m:.0f}</wpml:margin>
-        <wpml:efficiencyFlightModeEnable>0</wpml:efficiencyFlightModeEnable>{double_grid}
+        <wpml:efficiencyFlightModeEnable>0</wpml:efficiencyFlightModeEnable>
+        <wpml:doubleGridWaylineEnable>0</wpml:doubleGridWaylineEnable>
         <wpml:overlap>
           <wpml:orthoLidarOverlapH>{front_pct}</wpml:orthoLidarOverlapH>
           <wpml:orthoLidarOverlapW>{side_pct}</wpml:orthoLidarOverlapW>

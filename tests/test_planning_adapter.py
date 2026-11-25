@@ -724,7 +724,7 @@ def enterprise_area_request(**overrides):
         drone_profile_id='matrice4e', altitude_m=100, speed_m_s=5,
         side_overlap_ratio=.7, front_overlap_ratio=.7, margin_m=0,
         automatic_direction=False, direction_deg=30, shoot_type='time',
-        double_grid=False, finish_action='Return to Home',
+        finish_action='Return to Home',
     )
     values.update(overrides)
     return planning_adapter.build_enterprise_area_request(**values)
@@ -763,3 +763,28 @@ def test_enterprise_system_area_carries_only_the_outer_ring():
 def test_consumer_drones_cannot_use_the_enterprise_planner():
     with pytest.raises(planning_adapter.PlanningError):
         planning_adapter.plan(enterprise_area_request(drone_profile_id='mini4pro'))
+
+
+def test_reversed_system_area_starts_pilot2_at_the_new_start():
+    forward = planning_adapter.plan(enterprise_area_request())
+    backward = planning_adapter.plan(enterprise_area_request(reverse_route=True))
+    rows = [row['position'] for row in backward['route']['waypoints']]
+    assert rows == [row['position'] for row in forward['route']['waypoints']][::-1]
+    reference = backward['dji_route']['takeoff_reference']
+    assert reference == {'latitude_deg': round(rows[0]['latitude_deg'], 6),
+                         'longitude_deg': round(rows[0]['longitude_deg'], 6)}
+    drone = registry.get('DJI Matrice 4E')
+    spec = MissionSpec(
+        waypoints=[(row['longitude_deg'], row['latitude_deg']) for row in rows],
+        altitude_m=100, speed_ms=5, finish_action='Return to Home',
+        rc_lost_action='Return to Home', gimbal_pitch=-90,
+        polygon=[(p['longitude_deg'], p['latitude_deg']) for p in AREA['exterior']],
+        side_overlap=.7, front_overlap=.7, enterprise_mode='system',
+        dji_route={'takeoff_reference': reference})
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / 'mission.kmz')
+        write_mission(drone, spec, path)
+        with zipfile.ZipFile(path) as archive:
+            template = archive.read('wpmz/template.kml').decode('utf-8')
+    assert ('<wpml:takeOffRefPoint>%.6f,%.6f,0.000000</wpml:takeOffRefPoint>'
+            % (reference['latitude_deg'], reference['longitude_deg'])) in template

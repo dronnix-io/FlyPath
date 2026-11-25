@@ -1746,6 +1746,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         form.setSpacing(6)
         card_layout.addLayout(form)
         section.addWidget(split_card)
+        self._splitCard = split_card   # hidden in enterprise System mode
 
         self.splitSpin = QSpinBox()
         self.splitSpin.setRange(1, 99)
@@ -1774,16 +1775,6 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             'Full-automatic places one waypoint per photo; semi-automatic uses '
             'two per flight line. Lower it for shorter, more manageable missions.')
         form.addRow('Max Waypoints', self.maxWaypointsSpin)
-
-        # Enterprise System mode replaces the splitting controls with this note:
-        # Pilot 2 lays out the whole route as one mission.
-        self.entSplitNote = QLabel(
-            'One DJI Pilot 2 mission. Pilot 2 lays out the flight lines, so '
-            'splitting and Max Waypoints do not apply.')
-        self.entSplitNote.setObjectName('selectionInfo')
-        self.entSplitNote.setWordWrap(True)
-        form.addRow(self.entSplitNote)
-        self._set_row_visible(form, self.entSplitNote, False)
 
         # Corridor only: place mission breaks on centre-line vertices. Combines
         # with Min Flights (an automatic split by line) and the Max Waypoints cap.
@@ -1821,7 +1812,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             'Start the mission from the opposite end. 2D and Corridor Mapping '
             'fly the whole route backwards, from where it used to end; in '
             'Oblique Mapping each pass starts from its other end. It works '
-            'with terrain follow: heights are measured from the new start.')
+            'with terrain follow: heights are measured from the new start. '
+            'An enterprise System area route moves its takeoff reference to '
+            'the new start, so DJI Pilot 2 starts there too.')
         self.terrainFollowCheck = QCheckBox('Terrain follow')
         self._tip(self.terrainFollowCheck,
             'Vary each waypoint height to hold a constant height above ground, '
@@ -2898,7 +2891,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         for 2D and Corridor only (DJI's area and linear routes); other kinds fly
         as Waypoint. In System mode Pilot 2 lays out one route itself, so
         splitting, Max Waypoints, reverse route and terrain follow do not apply,
-        and Photo Mode and cross-hatch (Pilot 2's double grid) are its settings."""
+        and Photo Mode is its setting. Reverse stays for an area route; Pilot 2
+        has no cross-hatch for one."""
         enterprise = self._is_enterprise()
         kind = self._mission_kind()
         system_ok = kind in ('2d', 'corridor')
@@ -2919,7 +2913,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._set_row_visible(self._organizer_form, self.splitCheck, splitting)
         self._set_row_visible(self._organizer_form, self.splitSpin, splitting)
         self._set_row_visible(self._organizer_form, self.maxWaypointsSpin, not ent_system)
-        self._set_row_visible(self._organizer_form, self.entSplitNote, ent_system)
+        # DJI Pilot 2 flies a System route as one mission and has no splitting
+        # for it, so the whole Mission Splitting card goes; Waypoint keeps it.
+        self._splitCard.setVisible(not ent_system)
         if not ent_system and getattr(self, '_split_off_for_system', False):
             # Leaving System mode restores the splitting it turned off.
             self._split_off_for_system = False
@@ -2936,10 +2932,16 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             self.splitSpin.blockSignals(False)
             self._setting_split = False
             self._split_overridden = False
-            for check in (self.reverseRouteCheck, self.terrainFollowCheck):
+            # Reverse stays for an area route: FlyPath moves the takeoff
+            # reference point to the new start, where Pilot 2 then starts.
+            checks = ((self.terrainFollowCheck,) if kind == '2d'
+                      else (self.reverseRouteCheck, self.terrainFollowCheck))
+            for check in checks:
                 check.setChecked(False)
                 check.setVisible(False)
-            self.crossHatchCheck.setVisible(kind == '2d')
+            # DJI Pilot 2 has no cross-hatch for a 2D area route.
+            self.crossHatchCheck.setChecked(False)
+            self.crossHatchCheck.setVisible(False)
             self._set_row_visible(self._route_form, self.terrainToleranceSpin, False)
 
         self._apply_destination_options(not enterprise)
@@ -3850,8 +3852,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             automatic_direction=self.autoDirectionBtn.isChecked(),
             direction_deg=self.directionSpin.value(),
             shoot_type=self._photo_mode(),
-            double_grid=self.crossHatchCheck.isChecked(),
             finish_action=self.finishActionCombo.currentText(),
+            reverse_route=self.reverseRouteCheck.isChecked(),
         )
 
     def _dji_route(self):
@@ -3864,7 +3866,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         return {'direction_deg': route['direction_deg'],
                 'shoot_interval_s': result['capture']['shoot_interval_s'],
                 'distance_m': route['distance_m'],
-                'duration_s': route['duration_s']}
+                'duration_s': route['duration_s'],
+                'takeoff_reference': route.get('takeoff_reference')}
 
     def _corridor_request_from_ui(self):
         drone = self._selected_drone()
@@ -3920,8 +3923,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                                if self.splitCheck.isChecked() and not ent_system else 1),
             max_waypoints_per_flight=(self.maxWaypointsSpin.maximum() if ent_system
                                       else self.maxWaypointsSpin.value()),
-            # In System mode cross-hatch is Pilot 2's double grid, written in
-            # the route; the preview shows the single grid.
+            # System mode has no cross-hatch (DJI Pilot 2 has none for 2D).
             cross_hatch=self.crossHatchCheck.isChecked() and not ent_system,
             reverse_route=self.reverseRouteCheck.isChecked(),
             locations=self._planning.locations,
@@ -4923,7 +4925,6 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                       self._survey_line, self._survey_line_crs) or ()) or None)
                   if corridor_route else None),
             buffer_m=self.bufferSpin.value() if corridor_route else 0.0,
-            cross_hatch=enterprise and self.crossHatchCheck.isChecked(),
             dji_route=self._dji_route() if enterprise else None,
             altitude_m=heights[0] if heights else self.altitudeSpin.value(),
             speed_ms=self.speedSpin.value(),
