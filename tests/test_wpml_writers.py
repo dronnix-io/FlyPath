@@ -332,6 +332,62 @@ def test_enterprise_requires_polygon():
         pass
 
 
+def _ent_files(drone_name='DJI Matrice 4E', **kw):
+    path = _write(registry.get(drone_name), _ent_spec(**kw))
+    with zipfile.ZipFile(path) as z:
+        return (z.read('wpmz/template.kml').decode('utf-8'),
+                z.read('wpmz/waylines.wpml').decode('utf-8'))
+
+
+def _tags(text, tag):
+    import re
+    return re.findall(rf'<wpml:{tag}>([^<]*)</wpml:{tag}>', text)
+
+
+def test_system_route_turns_without_stopping_like_pilot2():
+    """Native Pilot 2 routes stop only at the first and last point."""
+    _, wl = _ent_files()
+    stop = 'toPointAndStopWithDiscontinuityCurvature'
+    assert _tags(wl, 'waypointTurnMode') == [stop] + ['coordinateTurn'] * (len(WPS) - 2) + [stop]
+    assert _tags(wl, 'waypointTurnDampingDist') == ['0'] + ['10'] * (len(WPS) - 2) + ['0']
+    # Each point faces the next one; the last has no heading.
+    assert _tags(wl, 'waypointHeadingAngleEnable') == ['1'] * (len(WPS) - 1) + ['0']
+    # The last point stops the interval capture and unlocks the gimbal.
+    last = wl.rsplit('<Placemark>', 1)[1]
+    assert 'reachPoint' in last and 'stopTimeLapse' in last and 'gimbalAngleUnlock' in last
+
+
+def test_system_direction_is_pilot2_clockwise_bearing():
+    """FlyPath's direction is counter-clockwise; Pilot 2 reads a clockwise
+    bearing, so the same lines need the mirrored value."""
+    for flypath, dji in ((0, 0), (30, 330), (90, 270), (107.4, 253), (359.9, 0)):
+        tpl, _ = _ent_files(direction_deg=flypath)
+        assert _tags(tpl, 'direction') == [str(dji)], flypath
+
+
+def test_system_route_writes_the_engine_pilot2_values():
+    route = {'direction_deg': 12, 'shoot_interval_s': 6.375907,
+             'distance_m': 1633.25, 'duration_s': 320.5}
+    tpl, wl = _ent_files(dji_route=route)
+    assert _tags(tpl, 'direction') == ['12']
+    assert _tags(wl, 'minShootInterval') == ['6.375907']
+    assert '6.375907' in _tags(wl, 'actionTriggerParam')
+    assert _tags(wl, 'distance') == ['1633.25'] and _tags(wl, 'duration') == ['320.5']
+
+
+def test_system_interval_keeps_full_precision():
+    """Pilot 2 writes the interval unrounded; rounding to 0.1 s shifts the overlap."""
+    drone = registry.get('DJI Matrice 4E')
+    _, wl = _ent_files()
+    expected = drone.camera.footprint_along(90.0) * (1 - 0.75) / 8.0
+    assert abs(float(_tags(wl, 'minShootInterval')[0]) - expected) < 1e-6
+
+
+def test_waypoint_mode_still_stops_at_every_point():
+    _, wl = _ent_files(enterprise_mode='waypoint', capture_mode='full')
+    assert 'coordinateTurn' not in wl
+
+
 def test_consumer_ignores_enterprise_fields():
     # A consumer drone with enterprise fields set still emits the waypoint format.
     drone = registry.get('DJI Mini 4 Pro')

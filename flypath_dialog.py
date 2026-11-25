@@ -2172,7 +2172,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             if not orbit and not panorama:
                 context.append(f'{self.gsdSpin.value():.2f} cm')
             self._hudContext.setText(' · '.join(value for value in context if value != '—'))
-            if self._mission_type() == 'full':
+            if self._mission_type() == 'full' or self._enterprise_system():
                 spin = (self.sideOverlapSpin if orbit else self.panoramaOverlapSpin if panorama
                         else self.frontOverlapSpin)
                 overlap = f'{spin.value()}%'
@@ -2182,6 +2182,11 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             self.frontOverlapStatLabel.setText(overlap)
             self._hudCaptions['frontOverlapStatLabel'].setText(
                 'Side Overlap' if orbit else 'Photo Overlap' if panorama else 'Front Overlap')
+            # DJI Pilot 2 lays out a System route's turn points itself and does
+            # not list them, so the waypoint count is left out.
+            system = self._enterprise_system()
+            self.waypointsLabel.setVisible(not system)
+            self._hudCaptions['waypointsLabel'].setVisible(not system)
             self._position_hud()
             self._hud.show()
             self._hud.raise_()
@@ -3816,6 +3821,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         drone = self._selected_drone()
         if not drone.profile_code():
             raise ValueError('%s has no shared engine profile.' % drone.name)
+        if self._mission_kind() == '2d' and self._enterprise_system():
+            return self._enterprise_area_request(drone)
         if self._mission_kind() == 'oblique':
             return planning_adapter.build_oblique_request(
                 gimbal_pitch_deg=self.obliquePitchSpin.value(),
@@ -3823,6 +3830,41 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 pattern='fast' if self.obliqueFastRadio.isChecked() else 'full',
                 **self._grid_controls(drone))
         return planning_adapter.build_request(**self._grid_controls(drone))
+
+    def _enterprise_area_request(self, drone):
+        """An enterprise System 2D route, planned by the engine's DJI Pilot 2
+        rules so the stats match what Pilot 2 shows. It carries the polygon's
+        outer ring, the same one written to the KMZ."""
+        exterior = survey_geometry.polygon_vertices(
+            self._survey_polygon, self._survey_polygon_crs)
+        if not exterior:
+            raise ValueError('Define a survey area first.')
+        return planning_adapter.build_enterprise_area_request(
+            exterior=exterior,
+            drone_profile_id=drone.profile_code(),
+            altitude_m=self.altitudeSpin.value(),
+            speed_m_s=self.speedSpin.value(),
+            side_overlap_ratio=self.sideOverlapSpin.value() / 100.0,
+            front_overlap_ratio=self.frontOverlapSpin.value() / 100.0,
+            margin_m=self.marginSpin.value(),
+            automatic_direction=self.autoDirectionBtn.isChecked(),
+            direction_deg=self.directionSpin.value(),
+            shoot_type=self._photo_mode(),
+            double_grid=self.crossHatchCheck.isChecked(),
+            finish_action=self.finishActionCombo.currentText(),
+        )
+
+    def _dji_route(self):
+        """The engine's DJI Pilot 2 values for the KMZ of an enterprise System
+        2D route, or None for any other plan."""
+        result = self._planning.result
+        if not result or result.get('operation') != 'plan_enterprise_area':
+            return None
+        route = result['dji_route']
+        return {'direction_deg': route['direction_deg'],
+                'shoot_interval_s': result['capture']['shoot_interval_s'],
+                'distance_m': route['distance_m'],
+                'duration_s': route['duration_s']}
 
     def _corridor_request_from_ui(self):
         drone = self._selected_drone()
@@ -3921,7 +3963,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                                     '1 row' if rows == 1 else f'{rows} rows')
         else:
             self.linesLabel.setText(str(stats['strip_count']))
-        self.batteriesLabel.setText(str(stats['battery_count']))
+        self.batteriesLabel.setText(str(stats.get('batteries_needed', stats['battery_count'])))
         if orbit and self._mission_type() != 'full':
             self.frontOverlapLabel.setText(
                 f"{result['capture']['side_overlap_ratio'] * 100:.0f} %")
@@ -3934,8 +3976,11 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             self._apply_split_default(max(1, len(route) - 1), stats['battery_count'])
         self._refresh_split_part_combo()
         if self.autoDirectionBtn.isChecked() and 'resolved_direction' in result:
+            value = result['resolved_direction']['value_deg']
+            if result.get('operation') == 'plan_enterprise_area':
+                value = planning_adapter.flypath_direction(value)
             blocked = self.directionSpin.blockSignals(True)
-            self.directionSpin.setValue(result['resolved_direction']['value_deg'])
+            self.directionSpin.setValue(value)
             self.directionSpin.blockSignals(blocked)
         return flights
 
@@ -4385,7 +4430,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._preview_ground = ground
         self._show_corridor_band()   # under the path (no-op in 2D)
         self._preview_layer_ids = preview_layers.create(
-            missions, heights, ground)
+            missions, heights, ground, start_only=self._enterprise_system())
         preview_layers.restore_visibility(saved_visibility)
         self._update_web_buttons()
         self.iface.mapCanvas().refresh()
@@ -4431,7 +4476,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
     def _redraw_preview_layers(self, missions, heights=None, ground=None):
         """Refresh the existing preview layers in place from new missions."""
         self._preview_layer_ids = preview_layers.redraw(
-            self._preview_layer_ids, missions, heights, ground)
+            self._preview_layer_ids, missions, heights, ground,
+            start_only=self._enterprise_system())
         self.iface.mapCanvas().refresh()
 
     def _on_clear_preview(self, reset_area=True):
@@ -4878,6 +4924,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                   if corridor_route else None),
             buffer_m=self.bufferSpin.value() if corridor_route else 0.0,
             cross_hatch=enterprise and self.crossHatchCheck.isChecked(),
+            dji_route=self._dji_route() if enterprise else None,
             altitude_m=heights[0] if heights else self.altitudeSpin.value(),
             speed_ms=self.speedSpin.value(),
             finish_action=self.finishActionCombo.currentText(),

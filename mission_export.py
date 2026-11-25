@@ -38,6 +38,7 @@ class ExportSettings:
     line: tuple = None
     buffer_m: float = 0.0
     cross_hatch: bool = False
+    dji_route: dict = None
 
 
 def write_kmz(filepath, settings, waypoints, mission_name, *,
@@ -74,6 +75,7 @@ def write_kmz(filepath, settings, waypoints, mission_name, *,
         line=list(settings.line) if settings.line else None,
         buffer_m=settings.buffer_m,
         cross_hatch=settings.cross_hatch,
+        dji_route=dict(settings.dji_route) if settings.dji_route else None,
     )
     write_mission(settings.drone, spec, filepath)
 

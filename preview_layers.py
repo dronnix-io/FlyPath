@@ -74,11 +74,14 @@ except AttributeError:
     _LABEL_OFFSET = getattr(QgsPalLayerSettings, 'OffsetXY')
 
 
-def create(missions, heights=None, ground=None, project=None):
-    """Create and register the path and waypoint layers; return their IDs."""
+def create(missions, heights=None, ground=None, project=None, start_only=False):
+    """Create and register the path and waypoint layers; return their IDs.
+
+    `start_only` marks only each flight's start point, for a DJI Pilot 2 System
+    route whose other points are turns the controller lays out itself."""
     project = project or QgsProject.instance()
     path = _path_layer(missions)
-    waypoints = _waypoint_layer(missions, heights, ground)
+    waypoints = _waypoint_layer(missions, heights, ground, start_only)
     register(path, project, kind='path')
     register(waypoints, project, kind='waypoints')
     _forget_removed_paths(project)
@@ -205,7 +208,8 @@ def _group(project):
     return group
 
 
-def redraw(layer_ids, missions, heights=None, ground=None, project=None):
+def redraw(layer_ids, missions, heights=None, ground=None, project=None,
+           start_only=False):
     """Update registered layers in place, rebuilding externally removed layers."""
     project = project or QgsProject.instance()
     path = project.mapLayer(layer_ids[0]) if len(layer_ids) >= 1 else None
@@ -213,14 +217,14 @@ def redraw(layer_ids, missions, heights=None, ground=None, project=None):
     if path is None or waypoints is None:
         saved = visibility(project)
         remove(layer_ids, project)
-        ids = create(missions, heights, ground, project)
+        ids = create(missions, heights, ground, project, start_only)
         restore_visibility(saved, project)
         return ids
     _group(project)
     saved = visibility(project)
     path.setRenderer(_path_renderer(len(missions)))
     _populate_path(path, missions)
-    _populate_waypoints(waypoints, missions, heights, ground)
+    _populate_waypoints(waypoints, missions, heights, ground, start_only)
     restore_visibility(saved, project)
     return layer_ids
 
@@ -298,14 +302,14 @@ def _populate_path(layer, missions):
     layer.triggerRepaint()
 
 
-def _waypoint_layer(missions, heights=None, ground=None):
+def _waypoint_layer(missions, heights=None, ground=None, start_only=False):
     layer = QgsVectorLayer(
         'Point?crs=EPSG:4326&field=seq:integer&field=wp_type:string(10)'
         '&field=mission:integer&field=ground_elevation_m:double'
         '&field=flight_height_m:double&field=display_offset:string(10)',
         'FlyPath — Waypoints', 'memory')
     layer.setCustomProperty('flypath_internal', True)
-    _populate_waypoints(layer, missions, heights, ground)
+    _populate_waypoints(layer, missions, heights, ground, start_only)
 
     root = QgsRuleBasedRenderer.Rule(None).clone()
     rules = [
@@ -343,7 +347,7 @@ def _waypoint_layer(missions, heights=None, ground=None):
     return layer
 
 
-def _populate_waypoints(layer, missions, heights=None, ground=None):
+def _populate_waypoints(layer, missions, heights=None, ground=None, start_only=False):
     provider = layer.dataProvider()
     provider.truncate()
     features = []
@@ -352,6 +356,8 @@ def _populate_waypoints(layer, missions, heights=None, ground=None):
         mission_heights = heights[mission] if heights and mission < len(heights) else None
         mission_ground = ground[mission] if ground and mission < len(ground) else None
         for index, (lon, lat) in enumerate(points):
+            if start_only and index:
+                break
             feature = QgsFeature()
             feature.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(lon, lat)))
             waypoint_type = ('start' if index == 0 else

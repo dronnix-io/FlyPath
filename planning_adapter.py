@@ -11,6 +11,9 @@ from .flypath_engine.oblique import plan_oblique
 from .flypath_engine.orbit import plan_orbit
 from .flypath_engine.panorama import AUTO_SPACING_PER_ALTITUDE, plan_panorama
 from .flypath_engine.corridor import plan_corridor, corridor_sample_points as _corridor_sample_points
+from .flypath_engine.enterprise import (
+    DIRECTION_CONVENTION as DJI_DIRECTION_CONVENTION, plan_enterprise_area,
+)
 from .flypath_engine.profiles import PROFILE_VERSION
 from .terrain import heights_above_takeoff
 
@@ -89,6 +92,50 @@ def build_request(*, survey_area, drone_profile_id, altitude_m, speed_m_s,
     if locations is not None:
         request['locations'] = locations
     return request
+
+
+def dji_direction(direction_deg):
+    """FlyPath's direction (counter-clockwise from north) as the whole-degree
+    clockwise bearing DJI Pilot 2 uses for the same lines."""
+    return int(math.floor((-float(direction_deg)) % 360 + 0.5)) % 360
+
+
+def flypath_direction(dji_direction_deg):
+    """A DJI Pilot 2 bearing as FlyPath's counter-clockwise direction (0..179)."""
+    return float((-int(dji_direction_deg)) % 180)
+
+
+def build_enterprise_area_request(*, exterior, drone_profile_id, altitude_m, speed_m_s,
+                                  side_overlap_ratio, front_overlap_ratio, margin_m,
+                                  automatic_direction, direction_deg, shoot_type,
+                                  double_grid, finish_action):
+    """An enterprise System 2D request for the engine's DJI Pilot 2 rules.
+
+    `exterior` is the survey polygon's outer ring as (lon, lat) pairs: a Pilot 2
+    area route carries one polygon without holes, the same one written to the
+    KMZ. `direction_deg` is FlyPath's direction; it is sent as Pilot 2's."""
+    direction = {'mode': 'automatic' if automatic_direction else 'manual',
+                 'convention': DJI_DIRECTION_CONVENTION}
+    if not automatic_direction:
+        direction['value_deg'] = dji_direction(direction_deg)
+    return {
+        'contract_version': CONTRACT_VERSION,
+        'operation': 'plan_enterprise_area',
+        'mapping_style': '2d',
+        'survey_area': {'exterior': [{'latitude_deg': lat, 'longitude_deg': lon}
+                                     for lon, lat in exterior]},
+        'drone_profile_id': drone_profile_id,
+        'profile_version': PROFILE_VERSION,
+        'altitude_m': altitude_m,
+        'speed_m_s': speed_m_s,
+        'side_overlap_ratio': side_overlap_ratio,
+        'margin_m': margin_m,
+        'direction': direction,
+        'capture': {'mode': 'dji_interval', 'shoot_type': shoot_type,
+                    'front_overlap_ratio': front_overlap_ratio},
+        'double_grid': bool(double_grid),
+        'finish_action': FINISH_ACTIONS[finish_action],
+    }
 
 
 def build_corridor_request(*, centre_line, width_m, break_indices,
@@ -235,6 +282,8 @@ def plan(request, *, engine_version=None):
         return plan_oblique(request, engine_version=engine_version)
     if request.get('operation') == 'plan_corridor':
         return plan_corridor(request)
+    if request.get('operation') == 'plan_enterprise_area':
+        return plan_enterprise_area(request)
     return plan_2d(request)
 
 

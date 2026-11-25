@@ -716,3 +716,50 @@ def test_mavic_3_pro_plans_and_exports_with_engine_23(make_request):
                 wpml = archive.read('wpmz/waylines.wpml').decode('utf-8')
         assert f'<wpml:droneEnumValue>{drone.drone_enum}</wpml:droneEnumValue>' in wpml
         assert wpml.count('<Placemark>') == len(flight['waypoints'])
+
+
+def enterprise_area_request(**overrides):
+    values = dict(
+        exterior=[(point['longitude_deg'], point['latitude_deg']) for point in AREA['exterior']],
+        drone_profile_id='matrice4e', altitude_m=100, speed_m_s=5,
+        side_overlap_ratio=.7, front_overlap_ratio=.7, margin_m=0,
+        automatic_direction=False, direction_deg=30, shoot_type='time',
+        double_grid=False, finish_action='Return to Home',
+    )
+    values.update(overrides)
+    return planning_adapter.build_enterprise_area_request(**values)
+
+
+@pytest.mark.parametrize('flypath, dji', [(0, 0), (30, 330), (90, 270), (179.6, 180), (359.9, 0)])
+def test_dji_direction_mirrors_flypath_direction(flypath, dji):
+    assert planning_adapter.dji_direction(flypath) == dji
+    # Back in FlyPath's convention the lines are the same (directions repeat every 180).
+    assert planning_adapter.flypath_direction(dji) == pytest.approx(round(flypath) % 180)
+
+
+def test_enterprise_system_area_plans_with_pilot2_rules():
+    planned = enterprise_area_request()
+    assert planned['direction']['value_deg'] == 330
+    result = planning_adapter.plan(planned)
+    assert result['operation'] == 'plan_enterprise_area'
+    assert result['dji_route']['direction_deg'] == 330
+    flights = planning_adapter.consume_result(planned, result)
+    assert len(flights) == 1
+    statistics = result['statistics']
+    # Pilot 2 counts photos over the whole timed route, at the front-overlap interval.
+    interval = result['capture']['shoot_interval_s']
+    assert statistics['photo_count'] == -(-statistics['known_estimated_seconds'] // interval)
+    drone = registry.get('DJI Matrice 4E')
+    assert interval == pytest.approx(drone.camera.footprint_along(100) * .3 / 5)
+
+
+def test_enterprise_system_area_carries_only_the_outer_ring():
+    planned = enterprise_area_request()
+    assert set(planned['survey_area']) == {'exterior'}
+    with pytest.raises(planning_adapter.PlanningError):
+        planning_adapter.plan({**planned, 'survey_area': AREA | {'holes': [AREA['exterior'][:3]]}})
+
+
+def test_consumer_drones_cannot_use_the_enterprise_planner():
+    with pytest.raises(planning_adapter.PlanningError):
+        planning_adapter.plan(enterprise_area_request(drone_profile_id='mini4pro'))
