@@ -75,6 +75,8 @@ class MissionSpec:
     # System-mode area route altitude: 'alt' (above takeoff) or 'agl' (Pilot 2
     # terrain follow, surface follow from its own terrain data).
     altitude_mode: str = 'alt'
+    # AGL: the DSM packed into the KMZ, as (file name, GeoTIFF bytes).
+    dsm: tuple = None
 
 
 def esc(text):

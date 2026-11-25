@@ -39,6 +39,7 @@ class ExportSettings:
     buffer_m: float = 0.0
     dji_route: dict = None
     altitude_mode: str = 'alt'
+    dsm: tuple = None
 
 
 def write_kmz(filepath, settings, waypoints, mission_name, *,
@@ -76,6 +77,7 @@ def write_kmz(filepath, settings, waypoints, mission_name, *,
         buffer_m=settings.buffer_m,
         dji_route=dict(settings.dji_route) if settings.dji_route else None,
         altitude_mode=settings.altitude_mode,
+        dsm=settings.dsm,
     )
     write_mission(settings.drone, spec, filepath)
 

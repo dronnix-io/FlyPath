@@ -404,6 +404,32 @@ def test_system_agl_writes_pilot2_terrain_follow():
     assert 'surfaceFollowModeEnable' not in tpl
 
 
+def test_system_agl_route_carries_its_terrain_heights_and_dsm():
+    """FlyPath's AGL route: per-point heights above takeoff, and the DSM packed
+    in the KMZ where Pilot 2 keeps its own, so Pilot 2 needs no download."""
+    heights = [90.0, 96.5, 101.25, 88.0]
+    dsm = ('251125120000_FlyPathDSM.tif', b'II*\x00fake-tiff')
+    path = _write(registry.get('DJI Matrice 4E'),
+                  _ent_spec(altitude_mode='agl', heights=heights, dsm=dsm))
+    with zipfile.ZipFile(path) as z:
+        tpl = z.read('wpmz/template.kml').decode('utf-8')
+        wl = z.read('wpmz/waylines.wpml').decode('utf-8')
+        packed = z.read('wpmz/res/dsm/251125120000_FlyPathDSM.tif')
+    assert packed == dsm[1]
+    assert _tags(tpl, 'dsmFile') == ['wpmz/res/dsm/251125120000_FlyPathDSM.tif']
+    assert _tags(tpl, 'surfaceFollowModeEnable') == ['1']
+    assert _tags(wl, 'executeHeight') == ['90', '96.5', '101.25', '88']
+    assert _tags(wl, 'executeHeightMode') == ['relativeToStartPoint']
+
+
+def test_system_heights_must_match_the_route():
+    try:
+        _write(registry.get('DJI Matrice 4E'), _ent_spec(altitude_mode='agl', heights=[90.0]))
+        assert False, 'expected ValueError'
+    except ValueError:
+        pass
+
+
 def test_waypoint_mode_still_stops_at_every_point():
     _, wl = _ent_files(enterprise_mode='waypoint', capture_mode='full')
     assert 'coordinateTurn' not in wl

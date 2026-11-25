@@ -100,6 +100,8 @@ def write(drone, spec, filepath):
     corridor = bool(spec.line)
     if not corridor and not spec.polygon:
         raise ValueError('Enterprise mapping missions need a survey polygon or line.')
+    if spec.heights is not None and len(spec.heights) != len(spec.waypoints):
+        raise ValueError('Terrain heights must match the route waypoints.')
     cam = _sel_cam(drone, spec)
 
     # Photo interval along the lines: the engine's Pilot 2 value when the route
@@ -137,10 +139,10 @@ def write(drone, spec, filepath):
                                  front_pct, side_pct)
     waylines = _waylines_wpml(drone, spec, waylines_config, shoot_interval)
 
-    package_kmz(filepath, [
-        ('wpmz/template.kml',  template),
-        ('wpmz/waylines.wpml', waylines),
-    ])
+    entries = [('wpmz/template.kml',  template), ('wpmz/waylines.wpml', waylines)]
+    if _dsm_path(spec):
+        entries.append((_dsm_path(spec), spec.dsm[1]))
+    package_kmz(filepath, entries)
 
 
 # ── Waypoint mode ──────────────────────────────────────────────────────────
@@ -400,10 +402,12 @@ def _template_kml(drone, spec, mission_config, ts_ms, front_pct, side_pct):
     alt = spec.altitude_m
     # AGL: Pilot 2's terrain follow (surface follow), as in its own area routes.
     # No terrain file is included; Pilot 2 uses the data it downloads.
+    dsm = (f'''
+        <wpml:dsmFile>{_dsm_path(spec)}</wpml:dsmFile>''' if _dsm_path(spec) else '')
     surface = (f'''
         <wpml:surfaceFollowModeEnable>1</wpml:surfaceFollowModeEnable>
         <wpml:isRealtimeSurfaceFollow>0</wpml:isRealtimeSurfaceFollow>
-        <wpml:surfaceRelativeHeight>{alt:.0f}</wpml:surfaceRelativeHeight>'''
+        <wpml:surfaceRelativeHeight>{alt:.0f}</wpml:surfaceRelativeHeight>{dsm}'''
                if spec.altitude_mode == 'agl' else '')
     return f'''<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2" xmlns:wpml="{_NS}">
@@ -718,6 +722,14 @@ def _placemark(idx, lon, lat, alt, speed, action_groups_xml,
       </Placemark>'''
 
 
+def _dsm_path(spec):
+    """Where an AGL route's DSM goes in the KMZ (as Pilot 2 stores its own), or
+    None without one."""
+    if spec.altitude_mode != 'agl' or not spec.dsm:
+        return None
+    return 'wpmz/res/dsm/' + spec.dsm[0]
+
+
 def _route_placemark(idx, lon, lat, alt, speed, action_groups_xml, heading, stop):
     """One System-mode route point in waylines.wpml, as Pilot 2 writes its own:
     the first and last points stop, the others are coordinated turns, and each
@@ -729,7 +741,7 @@ def _route_placemark(idx, lon, lat, alt, speed, action_groups_xml, heading, stop
           <coordinates>{lon:.12f},{lat:.12f}</coordinates>
         </Point>
         <wpml:index>{idx}</wpml:index>
-        <wpml:executeHeight>{alt:.0f}</wpml:executeHeight>
+        <wpml:executeHeight>{_decimal(alt, 2)}</wpml:executeHeight>
         <wpml:waypointSpeed>{_decimal(speed)}</wpml:waypointSpeed>
         <wpml:waypointHeadingParam>
           <wpml:waypointHeadingMode>followWayline</wpml:waypointHeadingMode>
@@ -769,7 +781,9 @@ def _waylines_wpml(drone, spec, mission_config, shoot_interval):
         if i == last and last > 0:
             groups += '\n' + _stop_capture_group(cam, last)
         heading = _bearing(pts[i], pts[i + 1]) if i < last else None
-        blocks.append(_route_placemark(i, lon, lat, spec.altitude_m, spec.speed_ms,
+        # Terrain follow (AGL): each point's own height above the takeoff point.
+        height = spec.heights[i] if spec.heights else spec.altitude_m
+        blocks.append(_route_placemark(i, lon, lat, height, spec.speed_ms,
                                        groups, heading, stop=i in (0, last)))
     marks = '\n'.join(blocks)
     return f'''<?xml version="1.0" encoding="UTF-8"?>

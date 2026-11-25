@@ -126,6 +126,7 @@ from .terrain import (
 from .hardware import registry
 from . import form_rows, planning_adapter
 from . import controller_storage
+from . import dsm_export
 from . import survey_geometry
 from . import takeoff_adapter
 from . import mission_export
@@ -142,12 +143,8 @@ OBLIQUE_LABEL = 'Oblique Mapping'
 _GEOD = Geod(ellps='WGS84')
 _COMPASS = ('N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW')
 _OBLIQUE_PASS_NAMES = {'nadir': 'Nadir', 'grid': 'Grid', 'cross_grid': 'Cross grid'}
-# Shown after sending an AGL (terrain follow) System route to the controller.
-_AGL_PILOT2_NOTE = (
-    '\n\nAltitude Mode is AGL (terrain follow). Before flying: open the mission '
-    'in Pilot 2, add a DSM file in its altitude settings (download it from the '
-    'internet), then save. Pilot 2 then builds the terrain-following heights; '
-    'until then the mission holds a flat route.')
+# Terrain points an AGL System route may gain; Pilot 2 takes long routes.
+_AGL_MAX_POINTS = 4000
 
 
 def _format_duration(seconds):
@@ -1552,11 +1549,12 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self.altitudeModeCombo.addItem('AGL: terrain follow', 'agl')
         self._tip(self.altitudeModeCombo,
             'How DJI Pilot 2 holds the altitude. ALT: the altitude is above the '
-            'takeoff point and the route is flat. AGL: terrain follow; the drone '
-            'keeps this height above the ground, using terrain data Pilot 2 '
-            'downloads. With AGL, open the mission in Pilot 2, add a DSM file '
-            '(download it from the internet) and save before flying, so Pilot 2 '
-            'builds the terrain heights. FlyPath\'s stats are for a flat route.')
+            'takeoff point and the route is flat. AGL: terrain follow; FlyPath '
+            'adds points along the lines where the ground moves more than the '
+            'Tolerance and sets each one this height above the ground, from the '
+            'DEM (or online elevation tiles without one). The mission carries a '
+            'DSM of the area, so Pilot 2 needs no download. Take off from the '
+            'start point. The stats are for the flat route.')
         form.addRow('Altitude Mode', self.altitudeModeCombo)
         self._set_row_visible(form, self.altitudeModeCombo, False)   # System 2D only
 
@@ -2676,7 +2674,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self.entSystemRadio.toggled.connect(self._on_enterprise_mode_changed)
         self._sensorGroup.buttonClicked.connect(self._on_sensor_changed)
         self.photoModeCombo.currentIndexChanged.connect(self._on_param_changed)
-        self.altitudeModeCombo.currentIndexChanged.connect(self._on_param_changed)
+        self.altitudeModeCombo.currentIndexChanged.connect(self._on_altitude_mode_changed)
         self._orbit_connect_signals()
         self._panorama_connect_signals()
         self._low_altitude_connect_signals()
@@ -2869,6 +2867,10 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._fill_drone_combo()
         self._on_drone_changed()
 
+    def _on_altitude_mode_changed(self, _=None):
+        self._apply_kind_layout()
+        self._on_param_changed()
+
     def _on_enterprise_mode_changed(self, _=None):
         self._apply_kind_layout()
         self._apply_mission_type_capabilities()
@@ -2984,7 +2986,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             # DJI Pilot 2 has no cross-hatch for a 2D area route.
             self.crossHatchCheck.setChecked(False)
             self.crossHatchCheck.setVisible(False)
-            self._set_row_visible(self._route_form, self.terrainToleranceSpin, False)
+            self._set_row_visible(self._route_form, self.terrainToleranceSpin,
+                                  kind == '2d' and self._altitude_mode() == 'agl')
 
         self._apply_destination_options(not enterprise)
 
@@ -3316,6 +3319,35 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             self._block_terrain_export(exc)
             return None
         return flights
+
+    def _agl_terrain_flights(self):
+        """Terrain follow for an AGL System route, as Terrain follow does it:
+        points added along Pilot 2's lines wherever the ground moves more than
+        the tolerance, each with its height above the takeoff point (the first
+        point). From the DEM layer, or the online tiles without one. None, with
+        export blocked, when the terrain cannot be read."""
+        route = [point for flight in (self._missions or []) for point in flight]
+        if len(route) < 2:
+            return None
+        try:
+            points, ground = densify_by_terrain(
+                route, self._terrain.sample, self.terrainToleranceSpin.value(),
+                max_points=_AGL_MAX_POINTS)
+            self._terrain_failed = False
+        except (_TerrainError, ValueError) as exc:
+            self._block_terrain_export(exc)
+            return None
+        return [{'waypoints': points, 'ground': ground,
+                 'heights': heights_above_takeoff(ground, self.altitudeSpin.value())}]
+
+    def _agl_dsm(self):
+        """The DSM packed into an AGL System route: the same terrain source
+        sampled around the survey area in Pilot 2's DSM format."""
+        polygon = survey_geometry.polygon_vertices(self._survey_polygon, self._survey_polygon_crs)
+        lons = [lon for lon, _ in polygon]
+        lats = [lat for _, lat in polygon]
+        data = dsm_export.build(self._terrain.sample, (min(lons), min(lats), max(lons), max(lats)))
+        return (datetime.datetime.now().strftime('%y%m%d%H%M%S') + '_FlyPathDSM.tif', data)
 
     def _block_terrain_export(self, exc):
         """Mark terrain follow as failed, so export is blocked, and warn once."""
@@ -4054,6 +4086,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 self._oblique_terrain_flights(result) if kind == 'oblique'
                 else self._point_terrain_flights(result) if kind in ('orbit', 'panorama')
                 else self._terrain_flights if kind == 'corridor'
+                else self._agl_terrain_flights() if self._altitude_mode() == 'agl'
                 else None)
             if kind == 'corridor':
                 self._terrain_failed = False
@@ -4969,6 +5002,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             buffer_m=self.bufferSpin.value() if corridor_route else 0.0,
             dji_route=self._dji_route() if enterprise else None,
             altitude_mode=self._altitude_mode() if enterprise else 'alt',
+            dsm=self._agl_dsm() if enterprise and self._altitude_mode() == 'agl' else None,
             altitude_m=heights[0] if heights else self.altitudeSpin.value(),
             speed_ms=self.speedSpin.value(),
             finish_action=self.finishActionCombo.currentText(),
@@ -5091,7 +5125,17 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         # its waylines. Waypoint mode goes on like a consumer mission below.
         if self._enterprise_system():
             route = [point for flight in (self._missions or []) for point in flight] or waypoints
-            self._export_enterprise(mission, [(route, None, None)])
+            heights = None
+            if self._altitude_mode() == 'agl':
+                terrain = self._terrain_flights
+                if self._terrain_failed or not terrain:
+                    QMessageBox.warning(
+                        self, 'Terrain Export Blocked',
+                        'Terrain data could not be loaded for the AGL route. FlyPath '
+                        'will not substitute a flat mission.')
+                    return
+                route, heights = terrain[0]['waypoints'], terrain[0]['heights']
+            self._export_enterprise(mission, [(route, heights, None)])
             return
 
         if self._mission_kind() == 'corridor' and not self._planning.result:
@@ -5201,8 +5245,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             QMessageBox.information(
                 self, 'Sent to DJI RC Plus',
                 f'Copied to the controller\'s Download folder:\n{listed}\n\n'
-                'On the controller, open DJI Pilot 2 and import it from Download.'
-                + (_AGL_PILOT2_NOTE if self._altitude_mode() == 'agl' else ''))
+                'On the controller, open DJI Pilot 2 and import it from Download.')
         elif code == controller_storage.PILOT2_NO_DEVICE:
             QMessageBox.warning(
                 self, 'Controller Not Found',
