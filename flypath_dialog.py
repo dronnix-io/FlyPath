@@ -1731,6 +1731,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         waypoint cap, and whether to add a perpendicular cross-hatch pass."""
         group = QGroupBox('Adv. Mission Organizers')
         group.setObjectName('organizerGroup')
+        self._organizerGroup = group   # hidden when nothing in it applies
         section = QVBoxLayout(group)
         section.setSpacing(8)
 
@@ -3004,6 +3005,16 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             if kind == 'oblique':
                 self._set_row_visible(self._flight_form, self._obliquePatternRow, False)
                 self._set_row_visible(self._flight_form, self.obliqueNadirCheck, False)
+
+        # The Route Options heading shows only when an option under it does,
+        # and the whole box only when it holds something (not a System
+        # corridor, which Pilot 2 flies as one mission with no options).
+        route_options = any(
+            not widget.isHidden() for widget in (
+                self.crossHatchCheck, self.reverseRouteCheck, self.terrainFollowCheck,
+                self.altitudeModeCombo))
+        self._routeTitle.setVisible(route_options)
+        self._organizerGroup.setVisible(route_options or not self._splitCard.isHidden())
 
         self._apply_destination_options(not enterprise)
 
