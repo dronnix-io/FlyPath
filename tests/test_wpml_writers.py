@@ -384,6 +384,31 @@ def test_system_corridor_is_a_pilot2_linear_route():
     assert 'takeOffRefPoint' not in tpl
 
 
+def test_system_smart_oblique_like_pilot2():
+    """Smart Oblique: the area route with its gimbal pitch; each piece cycles
+    its views at its own speed and each line end stops them."""
+    points = [
+        {'position': WPS[0], 'speed_m_s': 8.0, 'views': [], 'line_end': False},
+        {'position': WPS[1], 'speed_m_s': 5.9, 'views': [(-90, 0, 0.0), (-45, -45, 0.0)], 'line_end': False},
+        {'position': WPS[2], 'speed_m_s': 8.0, 'views': [], 'line_end': True},
+        {'position': WPS[3], 'speed_m_s': 8.0, 'views': [], 'line_end': False},
+    ]
+    route = {'direction_deg': 0, 'gimbal_pitch_deg': -60, 'oblique_points': points,
+             'distance_m': 300.0, 'duration_s': 60.0}
+    tpl, wl = _ent_files(dji_route=route)
+    assert _tags(tpl, 'smartObliqueEnable') == ['1']
+    assert _tags(tpl, 'smartObliqueGimbalPitch') == ['-60']
+    assert 'TimeLapse' not in wl and 'multipleTiming' not in wl
+    assert _tags(wl, 'waypointSpeed') == ['8', '5.9', '8', '8']
+    assert _tags(wl, 'smartObliqueEulerPitch') == ['-90', '-45']
+    assert _tags(wl, 'smartObliqueEulerYaw') == ['0', '-45']
+    third = wl.split('<Placemark>')[3]
+    assert 'stopSmartOblique' in third and 'gimbalAngleUnlock' in third
+    # The start points the camera straight down.
+    start = wl.split('<wpml:startActionGroup>')[1]
+    assert '<wpml:gimbalPitchRotateAngle>-90<' in start
+
+
 def test_system_direction_is_pilot2_clockwise_bearing():
     """FlyPath's direction is counter-clockwise; Pilot 2 reads a clockwise
     bearing, so the same lines need the mirrored value."""

@@ -419,6 +419,8 @@ def _mission_config_xml(drone, spec, take_off_ref=None):
 
 def _template_kml(drone, spec, mission_config, ts_ms, front_pct, side_pct):
     cam = _sel_cam(drone, spec)
+    # Smart Oblique: the same area route with the oblique gimbal pitch.
+    oblique_pitch = (spec.dji_route or {}).get('gimbal_pitch_deg')
     coords = '\n'.join(f'                {lon:.9f},{lat:.9f},0'
                        for lon, lat in spec.polygon)
     alt = spec.altitude_m
@@ -450,11 +452,11 @@ def _template_kml(drone, spec, mission_config, ts_ms, front_pct, side_pct):
       <Placemark>
         <wpml:caliFlightEnable>0</wpml:caliFlightEnable>
         <wpml:elevationOptimizeEnable>0</wpml:elevationOptimizeEnable>
-        <wpml:smartObliqueEnable>0</wpml:smartObliqueEnable>
+        <wpml:smartObliqueEnable>{1 if oblique_pitch is not None else 0}</wpml:smartObliqueEnable>
         <wpml:quickOrthoMappingEnable>0</wpml:quickOrthoMappingEnable>
         <wpml:facadeWaylineEnable>0</wpml:facadeWaylineEnable>
         <wpml:isLookAtSceneSet>0</wpml:isLookAtSceneSet>
-        <wpml:smartObliqueGimbalPitch>-45</wpml:smartObliqueGimbalPitch>
+        <wpml:smartObliqueGimbalPitch>{_num(-45 if oblique_pitch is None else oblique_pitch)}</wpml:smartObliqueGimbalPitch>
         <wpml:shootType>{'distance' if spec.shoot_type == 'distance' else 'time'}</wpml:shootType>
         <wpml:direction>{_dji_direction(spec)}</wpml:direction>
         <wpml:margin>{spec.margin_m:.0f}</wpml:margin>
@@ -690,6 +692,132 @@ def _photo_action_group(cam, last_index, shoot_interval, gimbal_pitch):
         </wpml:actionGroup>'''
 
 
+def _oblique_points(spec):
+    """Smart Oblique values for every route point, or None for another route.
+    Terrain points (AGL) added inside a piece fly its views and speed."""
+    planned = (spec.dji_route or {}).get('oblique_points')
+    if not planned:
+        return None
+    out, index, last = [], 0, None
+    for lon, lat in spec.waypoints:
+        if index < len(planned) and _haversine((lon, lat), planned[index]['position']) < 0.01:
+            last = planned[index]
+            out.append(last)
+            index += 1
+        else:
+            out.append({'speed_m_s': last['speed_m_s'] if last else spec.speed_ms,
+                        'views': last['views'] if last and not last['line_end'] else [],
+                        'line_end': False})
+    return out
+
+
+def _oblique_view_group(group_id, index, views, p):
+    """Lock the gimbal and cycle `views` from point `index` to the next."""
+    points = '\n'.join(f'''              <wpml:smartObliquePoint>
+                <wpml:smartObliqueRunningTime>0</wpml:smartObliqueRunningTime>
+                <wpml:smartObliqueStayTime>{_decimal(stay, 9)}</wpml:smartObliqueStayTime>
+                <wpml:smartObliqueEulerPitch>{_num(pitch)}</wpml:smartObliqueEulerPitch>
+                <wpml:smartObliqueEulerRoll>0</wpml:smartObliqueEulerRoll>
+                <wpml:smartObliqueEulerYaw>{_num(yaw)}</wpml:smartObliqueEulerYaw>
+              </wpml:smartObliquePoint>''' for pitch, yaw, stay in views)
+    return f'''        <wpml:actionGroup>
+          <wpml:actionGroupId>{group_id}</wpml:actionGroupId>
+          <wpml:actionGroupStartIndex>{index}</wpml:actionGroupStartIndex>
+          <wpml:actionGroupEndIndex>{index + 1}</wpml:actionGroupEndIndex>
+          <wpml:actionGroupMode>sequence</wpml:actionGroupMode>
+          <wpml:actionTrigger>
+            <wpml:actionTriggerType>betweenAdjacentPoints</wpml:actionTriggerType>
+          </wpml:actionTrigger>
+          <wpml:action>
+            <wpml:actionId>0</wpml:actionId>
+            <wpml:actionActuatorFunc>gimbalAngleLock</wpml:actionActuatorFunc>
+            <wpml:actionActuatorFuncParam>
+              <wpml:payloadPositionIndex>{p}</wpml:payloadPositionIndex>
+            </wpml:actionActuatorFuncParam>
+          </wpml:action>
+          <wpml:action>
+            <wpml:actionId>1</wpml:actionId>
+            <wpml:actionActuatorFunc>startSmartOblique</wpml:actionActuatorFunc>
+            <wpml:actionActuatorFuncParam>
+              <wpml:smartObliqueCycleMode>unlimited</wpml:smartObliqueCycleMode>
+              <wpml:payloadPositionIndex>{p}</wpml:payloadPositionIndex>
+{points}
+            </wpml:actionActuatorFuncParam>
+          </wpml:action>
+        </wpml:actionGroup>'''
+
+
+def _oblique_stop_group(group_id, index, p):
+    """At a line end: stop the view cycle and unlock the gimbal."""
+    return f'''        <wpml:actionGroup>
+          <wpml:actionGroupId>{group_id}</wpml:actionGroupId>
+          <wpml:actionGroupStartIndex>{index}</wpml:actionGroupStartIndex>
+          <wpml:actionGroupEndIndex>{index}</wpml:actionGroupEndIndex>
+          <wpml:actionGroupMode>sequence</wpml:actionGroupMode>
+          <wpml:actionTrigger>
+            <wpml:actionTriggerType>reachPoint</wpml:actionTriggerType>
+          </wpml:actionTrigger>
+          <wpml:action>
+            <wpml:actionId>0</wpml:actionId>
+            <wpml:actionActuatorFunc>stopSmartOblique</wpml:actionActuatorFunc>
+            <wpml:actionActuatorFuncParam>
+              <wpml:payloadPositionIndex>{p}</wpml:payloadPositionIndex>
+            </wpml:actionActuatorFuncParam>
+          </wpml:action>
+          <wpml:action>
+            <wpml:actionId>1</wpml:actionId>
+            <wpml:actionActuatorFunc>gimbalAngleUnlock</wpml:actionActuatorFunc>
+          </wpml:action>
+        </wpml:actionGroup>'''
+
+
+def _waylines_oblique(drone, spec, mission_config, oblique, dampings):
+    """waylines.wpml for a Smart Oblique route, as Pilot 2 writes its own: no
+    timed capture; each piece cycles its gimbal views at its own speed, and
+    each line end stops them."""
+    cam = _sel_cam(drone, spec)
+    p = cam.payload_position_index
+    pts = spec.waypoints
+    last = len(pts) - 1
+    route = spec.dji_route or {}
+    blocks, group_id = [], 0
+    for i, (lon, lat) in enumerate(pts):
+        groups = ''
+        point = oblique[i]
+        if point['views'] and i < last:
+            groups += '\n' + _oblique_view_group(group_id, i, point['views'], p)
+            group_id += 1
+        if point['line_end']:
+            groups += '\n' + _oblique_stop_group(group_id, i, p)
+            group_id += 1
+        heading = _bearing(pts[i], pts[i + 1]) if i < last else None
+        height = spec.heights[i] if spec.heights else spec.altitude_m
+        blocks.append(_route_placemark(i, lon, lat, height, point['speed_m_s'],
+                                       groups, heading, stop=i in (0, last),
+                                       damping=dampings[i]))
+    marks = '\n'.join(blocks)
+    height_mode = ('WGS84' if spec.altitude_mode == 'agl' and spec.heights
+                   else 'relativeToStartPoint')
+    return f'''<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:wpml="{_NS}">
+  <Document>
+{mission_config}
+    <Folder>
+      <wpml:templateId>0</wpml:templateId>
+      <wpml:executeHeightMode>{height_mode}</wpml:executeHeightMode>
+      <wpml:waylineId>0</wpml:waylineId>
+      <wpml:distance>{_decimal(route.get('distance_m', 0))}</wpml:distance>
+      <wpml:duration>{_decimal(route.get('duration_s', 0))}</wpml:duration>
+      <wpml:autoFlightSpeed>{_decimal(spec.speed_ms)}</wpml:autoFlightSpeed>
+{_start_action_group(cam, -90)}
+      <wpml:realTimeFollowSurfaceByFov>0</wpml:realTimeFollowSurfaceByFov>
+{marks}
+    </Folder>
+  </Document>
+</kml>
+'''
+
+
 def _distance_photo_groups(cam, last_index, photo_spacing, gimbal_pitch):
     """Distance Interval Shot, as Pilot 2 writes it: lock the gimbal between
     points, and every `photo_spacing` metres hold nadir and shoot."""
@@ -842,6 +970,9 @@ def _waylines_wpml(drone, spec, mission_config, shoot_interval):
     last = len(pts) - 1
     route = spec.dji_route or {}
     dampings = _turn_dampings(pts)
+    oblique = _oblique_points(spec)
+    if oblique is not None:
+        return _waylines_oblique(drone, spec, mission_config, oblique, dampings)
     distance_shoot = spec.shoot_type == 'distance'
     photo_spacing = route.get('shot_spacing_m') or (
         cam.footprint_along(spec.altitude_m) * (1.0 - spec.front_overlap))

@@ -12,7 +12,8 @@ from .flypath_engine.orbit import plan_orbit
 from .flypath_engine.panorama import AUTO_SPACING_PER_ALTITUDE, plan_panorama
 from .flypath_engine.corridor import plan_corridor, corridor_sample_points as _corridor_sample_points
 from .flypath_engine.enterprise import (
-    DIRECTION_CONVENTION as DJI_DIRECTION_CONVENTION, plan_enterprise_area, plan_enterprise_strip,
+    DIRECTION_CONVENTION as DJI_DIRECTION_CONVENTION, plan_enterprise_area, plan_enterprise_oblique,
+    plan_enterprise_strip,
 )
 from .flypath_engine.profiles import PROFILE_VERSION
 from .terrain import heights_above_takeoff
@@ -272,6 +273,15 @@ def build_panorama_request(*, drone_profile_id, altitude_m, speed_m_s, overlap_r
     }
 
 
+def build_enterprise_oblique_request(*, gimbal_pitch_deg, **area):
+    """An enterprise System Smart Oblique request: the System area request with
+    the oblique gimbal pitch (negative degrees)."""
+    request = build_enterprise_area_request(**area)
+    request['operation'] = 'plan_enterprise_oblique'
+    request['gimbal_pitch_deg'] = float(gimbal_pitch_deg)
+    return request
+
+
 def build_enterprise_strip_request(*, centre_line, drone_profile_id, altitude_m, speed_m_s,
                                    side_overlap_ratio, front_overlap_ratio, extend_m,
                                    shoot_type, finish_action):
@@ -310,6 +320,8 @@ def plan(request, *, engine_version=None):
         return plan_enterprise_area(request)
     if request.get('operation') == 'plan_enterprise_strip':
         return plan_enterprise_strip(request)
+    if request.get('operation') == 'plan_enterprise_oblique':
+        return plan_enterprise_oblique(request)
     return plan_2d(request)
 
 

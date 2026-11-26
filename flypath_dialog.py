@@ -2913,9 +2913,10 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._on_param_changed()
 
     def _altitude_mode(self):
-        """Pilot 2 altitude mode of an enterprise System 2D route: 'alt' (above
-        takeoff) or 'agl' (terrain follow); 'alt' for every other mission."""
-        if not (self._enterprise_system() and self._mission_kind() == '2d'):
+        """Pilot 2 altitude mode of an enterprise System area route (2D or Smart
+        Oblique): 'alt' (above takeoff) or 'agl' (terrain follow); 'alt' for
+        every other mission."""
+        if not (self._enterprise_system() and self._mission_kind() in ('2d', 'oblique')):
             return 'alt'
         return self.altitudeModeCombo.currentData() or 'alt'
 
@@ -2935,7 +2936,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         has no cross-hatch for one."""
         enterprise = self._is_enterprise()
         kind = self._mission_kind()
-        system_ok = kind in ('2d', 'corridor')
+        # Pilot 2's own route types: area (2D), Smart Oblique and linear.
+        system_ok = kind in ('2d', 'corridor', 'oblique')
         if enterprise and not system_ok and self.entSystemRadio.isChecked():
             blocked = self.entWaypointRadio.blockSignals(True)
             blocked_sys = self.entSystemRadio.blockSignals(True)
@@ -2947,9 +2949,11 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
         self._set_row_visible(self._mission_form, self._captureRow, not enterprise)
         self._set_row_visible(self._mission_form, self._entModeRow, enterprise)
-        self._set_row_visible(self._flight_form, self.photoModeCombo, ent_system)
+        # Smart Oblique shoots on its own view cycle: no Photo Mode.
+        self._set_row_visible(self._flight_form, self.photoModeCombo,
+                              ent_system and kind != 'oblique')
         self._set_row_visible(self._route_form, self.altitudeModeCombo,
-                              ent_system and kind == '2d')
+                              ent_system and kind in ('2d', 'oblique'))
 
         splitting = not ent_system and kind != 'panorama'
         self._set_row_visible(self._organizer_form, self.splitCheck, splitting)
@@ -2961,6 +2965,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         # One mission has no splits to share a takeoff; the setting is kept
         # for the other modes.
         self.sameTakeoffCheck.setVisible(not ent_system)
+        if not ent_system:
+            self.obliquePitchSpin.setMaximum(-20)
         if not ent_system and getattr(self, '_split_off_for_system', False):
             # Leaving System mode restores the splitting it turned off.
             self._split_off_for_system = False
@@ -2979,7 +2985,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             self._split_overridden = False
             # Reverse stays for an area route: FlyPath moves the takeoff
             # reference point to the new start, where Pilot 2 then starts.
-            checks = ((self.terrainFollowCheck,) if kind == '2d'
+            checks = ((self.terrainFollowCheck,) if kind in ('2d', 'oblique')
                       else (self.reverseRouteCheck, self.terrainFollowCheck))
             for check in checks:
                 check.setChecked(False)
@@ -2992,7 +2998,12 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 self.setBreaksBtn.setChecked(False)
             self._set_row_visible(self._organizer_form, self.setBreaksBtn, False)
             self._set_row_visible(self._route_form, self.terrainToleranceSpin,
-                                  kind == '2d' and self._altitude_mode() == 'agl')
+                                  self._altitude_mode() == 'agl')
+            # Smart Oblique has one pitch setting; Pilot 2 picks the views.
+            self.obliquePitchSpin.setMaximum(-30 if kind == 'oblique' else -20)
+            if kind == 'oblique':
+                self._set_row_visible(self._flight_form, self._obliquePatternRow, False)
+                self._set_row_visible(self._flight_form, self.obliqueNadirCheck, False)
 
         self._apply_destination_options(not enterprise)
 
@@ -3911,6 +3922,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             raise ValueError('%s has no shared engine profile.' % drone.name)
         if self._mission_kind() == '2d' and self._enterprise_system():
             return self._enterprise_area_request(drone)
+        if self._mission_kind() == 'oblique' and self._enterprise_system():
+            return self._enterprise_oblique_request(drone)
         if self._mission_kind() == 'oblique':
             return planning_adapter.build_oblique_request(
                 gimbal_pitch_deg=self.obliquePitchSpin.value(),
@@ -3938,6 +3951,27 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             automatic_direction=self.autoDirectionBtn.isChecked(),
             direction_deg=self.directionSpin.value(),
             shoot_type=self._photo_mode(),
+            finish_action=self.finishActionCombo.currentText(),
+            reverse_route=self.reverseRouteCheck.isChecked(),
+        )
+
+    def _enterprise_oblique_request(self, drone):
+        """An enterprise System Smart Oblique route, planned by the engine's DJI
+        Pilot 2 rules: the System area route with the oblique gimbal pitch."""
+        area = self._enterprise_area_request(drone)
+        exterior = [(p['longitude_deg'], p['latitude_deg']) for p in area['survey_area']['exterior']]
+        return planning_adapter.build_enterprise_oblique_request(
+            gimbal_pitch_deg=self.obliquePitchSpin.value(),
+            exterior=exterior,
+            drone_profile_id=drone.profile_code(),
+            altitude_m=self.altitudeSpin.value(),
+            speed_m_s=self.speedSpin.value(),
+            side_overlap_ratio=self.sideOverlapSpin.value() / 100.0,
+            front_overlap_ratio=self.frontOverlapSpin.value() / 100.0,
+            margin_m=self.marginSpin.value(),
+            automatic_direction=self.autoDirectionBtn.isChecked(),
+            direction_deg=self.directionSpin.value(),
+            shoot_type='time',
             finish_action=self.finishActionCombo.currentText(),
             reverse_route=self.reverseRouteCheck.isChecked(),
         )
@@ -3970,15 +4004,28 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         route (area or linear), or None for any other plan."""
         result = self._planning.result
         operation = (result or {}).get('operation')
-        if operation not in ('plan_enterprise_area', 'plan_enterprise_strip'):
+        if operation not in ('plan_enterprise_area', 'plan_enterprise_strip',
+                             'plan_enterprise_oblique'):
             return None
         route = result['dji_route']
-        return {'direction_deg': route.get('direction_deg'),
-                'shoot_interval_s': result['capture']['shoot_interval_s'],
-                'shot_spacing_m': result['capture']['shot_spacing_m'],
-                'distance_m': route['distance_m'],
-                'duration_s': route['duration_s'],
-                'takeoff_reference': route.get('takeoff_reference')}
+        values = {'direction_deg': route.get('direction_deg'),
+                  'shoot_interval_s': result['capture'].get('shoot_interval_s'),
+                  'shot_spacing_m': result['capture']['shot_spacing_m'],
+                  'distance_m': route['distance_m'],
+                  'duration_s': route['duration_s'],
+                  'takeoff_reference': route.get('takeoff_reference')}
+        if operation == 'plan_enterprise_oblique':
+            # Smart Oblique: each point's speed and the gimbal views it flies
+            # to the next point; a line end stops the views.
+            values['gimbal_pitch_deg'] = route['gimbal_pitch_deg']
+            values['oblique_points'] = [
+                {'position': (row['position']['longitude_deg'], row['position']['latitude_deg']),
+                 'speed_m_s': row['speed_m_s'],
+                 'views': [(view['pitch_deg'], view['yaw_deg'], view['stay_s'])
+                           for view in row['oblique_views'] or ()],
+                 'line_end': 'survey_strip_end' in row['roles']}
+                for row in result['route']['waypoints']]
+        return values
 
     def _corridor_request_from_ui(self):
         drone = self._selected_drone()
@@ -4090,7 +4137,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._refresh_split_part_combo()
         if self.autoDirectionBtn.isChecked() and 'resolved_direction' in result:
             value = result['resolved_direction']['value_deg']
-            if result.get('operation') == 'plan_enterprise_area':
+            if result.get('operation') in ('plan_enterprise_area', 'plan_enterprise_oblique'):
                 value = planning_adapter.flypath_direction(value)
             blocked = self.directionSpin.blockSignals(True)
             self.directionSpin.setValue(value)
@@ -4120,10 +4167,12 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             self._apply_planning_result(request, result)
             kind = self._mission_kind()
             self._terrain_flights = (
-                self._oblique_terrain_flights(result) if kind == 'oblique'
+                self._agl_terrain_flights()
+                if (result.get('operation') in ('plan_enterprise_area', 'plan_enterprise_oblique')
+                    and self._altitude_mode() == 'agl')
+                else self._oblique_terrain_flights(result) if kind == 'oblique'
                 else self._point_terrain_flights(result) if kind in ('orbit', 'panorama')
                 else self._terrain_flights if kind == 'corridor'
-                else self._agl_terrain_flights() if self._altitude_mode() == 'agl'
                 else None)
             if kind == 'corridor':
                 self._terrain_failed = False
