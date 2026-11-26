@@ -405,9 +405,10 @@ def test_system_agl_writes_pilot2_terrain_follow():
 
 
 def test_system_agl_route_carries_its_terrain_heights_and_dsm():
-    """FlyPath's AGL route: per-point heights above takeoff, and the DSM packed
-    in the KMZ where Pilot 2 keeps its own, so Pilot 2 needs no download."""
-    heights = [90.0, 96.5, 101.25, 88.0]
+    """FlyPath's AGL route: per-point WGS84 heights (DSM ground + altitude), as
+    Pilot 2 writes its own AGL routes, and the DSM packed in the KMZ where
+    Pilot 2 keeps its own, so Pilot 2 needs no download."""
+    heights = [1190.0, 1196.5, 1201.25, 1188.0]
     dsm = ('251125120000_FlyPathDSM.tif', b'II*\x00fake-tiff')
     path = _write(registry.get('DJI Matrice 4E'),
                   _ent_spec(altitude_mode='agl', heights=heights, dsm=dsm))
@@ -418,7 +419,14 @@ def test_system_agl_route_carries_its_terrain_heights_and_dsm():
     assert packed == dsm[1]
     assert _tags(tpl, 'dsmFile') == ['wpmz/res/dsm/251125120000_FlyPathDSM.tif']
     assert _tags(tpl, 'surfaceFollowModeEnable') == ['1']
-    assert _tags(wl, 'executeHeight') == ['90', '96.5', '101.25', '88']
+    assert _tags(wl, 'executeHeight') == ['1190', '1196.5', '1201.25', '1188']
+    assert _tags(wl, 'executeHeightMode') == ['WGS84']
+    # The template keeps Pilot 2's own heightMode for an AGL route.
+    assert _tags(tpl, 'heightMode') == ['relativeToStartPoint']
+
+
+def test_system_alt_route_stays_relative_to_takeoff():
+    _, wl = _ent_files()
     assert _tags(wl, 'executeHeightMode') == ['relativeToStartPoint']
 
 

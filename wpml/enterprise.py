@@ -781,18 +781,22 @@ def _waylines_wpml(drone, spec, mission_config, shoot_interval):
         if i == last and last > 0:
             groups += '\n' + _stop_capture_group(cam, last)
         heading = _bearing(pts[i], pts[i + 1]) if i < last else None
-        # Terrain follow (AGL): each point's own height above the takeoff point.
+        # Terrain follow (AGL): each point's own WGS84 height (ground + altitude).
         height = spec.heights[i] if spec.heights else spec.altitude_m
         blocks.append(_route_placemark(i, lon, lat, height, spec.speed_ms,
                                        groups, heading, stop=i in (0, last)))
     marks = '\n'.join(blocks)
+    # Pilot 2 reads an AGL route's heights as WGS84 (its own AGL routes are
+    # DSM ground + altitude); relative heights would sit about 1 km too low.
+    height_mode = ('WGS84' if spec.altitude_mode == 'agl' and spec.heights
+                   else 'relativeToStartPoint')
     return f'''<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2" xmlns:wpml="{_NS}">
   <Document>
 {mission_config}
     <Folder>
       <wpml:templateId>0</wpml:templateId>
-      <wpml:executeHeightMode>relativeToStartPoint</wpml:executeHeightMode>
+      <wpml:executeHeightMode>{height_mode}</wpml:executeHeightMode>
       <wpml:waylineId>0</wpml:waylineId>
       <wpml:distance>{_decimal(route.get('distance_m', 0))}</wpml:distance>
       <wpml:duration>{_decimal(route.get('duration_s', 0))}</wpml:duration>

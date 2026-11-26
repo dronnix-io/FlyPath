@@ -1857,8 +1857,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             'adds points along the lines where the ground moves more than the '
             'Terrain Tolerance and sets each one the altitude above the ground, '
             'from the DEM (or online elevation tiles without one). The mission '
-            'carries a DSM of the area, so Pilot 2 needs no download. Take off '
-            'from the start point. The stats are for the flat route.')
+            'carries a DSM of the area, so Pilot 2 needs no download. The '
+            'stats are for the flat route.')
         form.addRow('Altitude Mode', self.altitudeModeCombo)
         self._set_row_visible(form, self.altitudeModeCombo, False)   # System 2D only
 
@@ -3327,9 +3327,11 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
     def _agl_terrain_flights(self):
         """Terrain follow for an AGL System route, as Terrain follow does it:
         points added along Pilot 2's lines wherever the ground moves more than
-        the tolerance, each with its height above the takeoff point (the first
-        point). From the DEM layer, or the online tiles without one. None, with
-        export blocked, when the terrain cannot be read."""
+        the tolerance, with the ground under each point and (for the preview)
+        its height above the first point. The export writes ground + altitude
+        as WGS84 heights, as Pilot 2 does. From the DEM layer, or the online
+        tiles without one. None, with export blocked, when the terrain cannot
+        be read."""
         route = [point for flight in (self._missions or []) for point in flight]
         if len(route) < 2:
             return None
@@ -5138,7 +5140,11 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                         'Terrain data could not be loaded for the AGL route. FlyPath '
                         'will not substitute a flat mission.')
                     return
-                route, heights = terrain[0]['waypoints'], terrain[0]['heights']
+                # Pilot 2 flies an AGL route at WGS84 heights: the ground (the
+                # values in the packed DSM) plus the altitude, as its own.
+                altitude = self.altitudeSpin.value()
+                route = terrain[0]['waypoints']
+                heights = [ground + altitude for ground in terrain[0]['ground']]
             self._export_enterprise(mission, [(route, heights, None)])
             return
 
