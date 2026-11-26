@@ -417,6 +417,19 @@ def _mission_config_xml(drone, spec, take_off_ref=None):
 
 # ── System mode templates ──────────────────────────────────────────────────
 
+def _surface_follow_xml(spec):
+    """AGL: Pilot 2's terrain follow (surface follow), with the DSM packed in
+    the KMZ, as in its own routes. Empty for ALT."""
+    if spec.altitude_mode != 'agl':
+        return ''
+    dsm = (f"""
+        <wpml:dsmFile>{_dsm_path(spec)}</wpml:dsmFile>""" if _dsm_path(spec) else '')
+    return f"""
+        <wpml:surfaceFollowModeEnable>1</wpml:surfaceFollowModeEnable>
+        <wpml:isRealtimeSurfaceFollow>0</wpml:isRealtimeSurfaceFollow>
+        <wpml:surfaceRelativeHeight>{spec.altitude_m:.0f}</wpml:surfaceRelativeHeight>{dsm}"""
+
+
 def _template_kml(drone, spec, mission_config, ts_ms, front_pct, side_pct):
     cam = _sel_cam(drone, spec)
     # Smart Oblique: the same area route with the oblique gimbal pitch.
@@ -424,15 +437,7 @@ def _template_kml(drone, spec, mission_config, ts_ms, front_pct, side_pct):
     coords = '\n'.join(f'                {lon:.9f},{lat:.9f},0'
                        for lon, lat in spec.polygon)
     alt = spec.altitude_m
-    # AGL: Pilot 2's terrain follow (surface follow), as in its own area routes.
-    # No terrain file is included; Pilot 2 uses the data it downloads.
-    dsm = (f'''
-        <wpml:dsmFile>{_dsm_path(spec)}</wpml:dsmFile>''' if _dsm_path(spec) else '')
-    surface = (f'''
-        <wpml:surfaceFollowModeEnable>1</wpml:surfaceFollowModeEnable>
-        <wpml:isRealtimeSurfaceFollow>0</wpml:isRealtimeSurfaceFollow>
-        <wpml:surfaceRelativeHeight>{alt:.0f}</wpml:surfaceRelativeHeight>{dsm}'''
-               if spec.altitude_mode == 'agl' else '')
+    surface = _surface_follow_xml(spec)
     return f'''<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2" xmlns:wpml="{_NS}">
   <Document>
@@ -519,7 +524,7 @@ def _template_kml_strip(drone, spec, mission_config, ts_ms, front_pct, side_pct)
       <wpml:waylineCoordinateSysParam>
         <wpml:coordinateMode>WGS84</wpml:coordinateMode>
         <wpml:heightMode>relativeToStartPoint</wpml:heightMode>
-        <wpml:globalShootHeight>{alt:.0f}</wpml:globalShootHeight>
+        <wpml:globalShootHeight>{alt:.0f}</wpml:globalShootHeight>{_surface_follow_xml(spec)}
       </wpml:waylineCoordinateSysParam>
       <wpml:autoFlightSpeed>{_decimal(spec.speed_ms)}</wpml:autoFlightSpeed>
       <Placemark>

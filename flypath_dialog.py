@@ -2917,7 +2917,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         """Pilot 2 altitude mode of an enterprise System area route (2D or Smart
         Oblique): 'alt' (above takeoff) or 'agl' (terrain follow); 'alt' for
         every other mission."""
-        if not (self._enterprise_system() and self._mission_kind() in ('2d', 'oblique')):
+        if not (self._enterprise_system() and self._mission_kind() in ('2d', 'oblique', 'corridor')):
             return 'alt'
         return self.altitudeModeCombo.currentData() or 'alt'
 
@@ -2954,7 +2954,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._set_row_visible(self._flight_form, self.photoModeCombo,
                               ent_system and kind != 'oblique')
         self._set_row_visible(self._route_form, self.altitudeModeCombo,
-                              ent_system and kind in ('2d', 'oblique'))
+                              ent_system and kind in ('2d', 'oblique', 'corridor'))
 
         splitting = not ent_system and kind != 'panorama'
         self._set_row_visible(self._organizer_form, self.splitCheck, splitting)
@@ -3374,10 +3374,13 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
     def _agl_dsm(self):
         """The DSM packed into an AGL System route: the same terrain source
-        sampled around the survey area in Pilot 2's DSM format."""
-        polygon = survey_geometry.polygon_vertices(self._survey_polygon, self._survey_polygon_crs)
-        lons = [lon for lon, _ in polygon]
-        lats = [lat for _, lat in polygon]
+        sampled around the planned route (area, oblique or corridor) in Pilot
+        2's DSM format."""
+        route = [point for flight in (self._missions or []) for point in flight]
+        if not route:
+            route = survey_geometry.polygon_vertices(self._survey_polygon, self._survey_polygon_crs)
+        lons = [lon for lon, _ in route]
+        lats = [lat for _, lat in route]
         data = dsm_export.build(self._terrain.sample, (min(lons), min(lats), max(lons), max(lats)))
         return (datetime.datetime.now().strftime('%y%m%d%H%M%S') + '_FlyPathDSM.tif', data)
 
@@ -4179,7 +4182,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             kind = self._mission_kind()
             self._terrain_flights = (
                 self._agl_terrain_flights()
-                if (result.get('operation') in ('plan_enterprise_area', 'plan_enterprise_oblique')
+                if (result.get('operation') in ('plan_enterprise_area', 'plan_enterprise_oblique',
+                                                'plan_enterprise_strip')
                     and self._altitude_mode() == 'agl')
                 else self._oblique_terrain_flights(result) if kind == 'oblique'
                 else self._point_terrain_flights(result) if kind in ('orbit', 'panorama')

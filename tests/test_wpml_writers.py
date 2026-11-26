@@ -384,6 +384,25 @@ def test_system_corridor_is_a_pilot2_linear_route():
     assert 'takeOffRefPoint' not in tpl
 
 
+def test_system_corridor_agl_follows_the_terrain():
+    """A linear route in AGL: Pilot 2's surface follow, the packed DSM and
+    WGS84 heights, as for an area route."""
+    dsm = ('251126120000_FlyPathDSM.tif', b'II*\x00fake-tiff')
+    heights = [1190.0, 1195.0, 1201.0, 1188.0]
+    path = _write(registry.get('DJI Matrice 4E'),
+                  _ent_spec(polygon=None, line=WPS[:2], buffer_m=50.0,
+                            altitude_mode='agl', heights=heights, dsm=dsm))
+    with zipfile.ZipFile(path) as z:
+        tpl = z.read('wpmz/template.kml').decode('utf-8')
+        wl = z.read('wpmz/waylines.wpml').decode('utf-8')
+        assert z.read('wpmz/res/dsm/251126120000_FlyPathDSM.tif') == dsm[1]
+    assert _tags(tpl, 'templateType') == ['mappingStrip']
+    assert _tags(tpl, 'surfaceFollowModeEnable') == ['1']
+    assert _tags(tpl, 'dsmFile') == ['wpmz/res/dsm/251126120000_FlyPathDSM.tif']
+    assert _tags(wl, 'executeHeightMode') == ['WGS84']
+    assert _tags(wl, 'executeHeight') == ['1190', '1195', '1201', '1188']
+
+
 def test_system_smart_oblique_like_pilot2():
     """Smart Oblique: the area route with its gimbal pitch; each piece cycles
     its views at its own speed and each line end stops them."""
