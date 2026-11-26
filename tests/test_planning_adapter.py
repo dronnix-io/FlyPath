@@ -749,8 +749,26 @@ def test_enterprise_system_area_plans_with_pilot2_rules():
     # Pilot 2 counts photos over the whole timed route, at the front-overlap interval.
     interval = result['capture']['shoot_interval_s']
     assert statistics['photo_count'] == -(-statistics['known_estimated_seconds'] // interval)
+    # The along-track footprint Pilot 2 uses on its sphere (1.062653 x height),
+    # within a few parts per million of the camera's own.
     drone = registry.get('DJI Matrice 4E')
-    assert interval == pytest.approx(drone.camera.footprint_along(100) * .3 / 5)
+    assert interval == pytest.approx(1.062653 * 100 * .3 / 5)
+    assert interval == pytest.approx(drone.camera.footprint_along(100) * .3 / 5, rel=1e-5)
+
+
+def test_enterprise_system_corridor_plans_pilot2_linear_routes():
+    line = [(-114.0, 51.0), (-114.0, 51.004), (-113.995, 51.006)]
+    planned = planning_adapter.build_enterprise_strip_request(
+        centre_line=line, drone_profile_id='matrice4e', altitude_m=100, speed_m_s=5,
+        side_overlap_ratio=.7, front_overlap_ratio=.7, extend_m=50, shoot_type='time',
+        finish_action='Return to Home')
+    result = planning_adapter.plan(planned)
+    assert result['operation'] == 'plan_enterprise_strip'
+    flights = planning_adapter.consume_result(planned, result)
+    assert len(flights) == 1
+    # 100 m wide at 42.5 m spacing: three passes, centred, the middle one on the line.
+    assert result['dji_route']['pass_count'] == 3
+    assert result['statistics']['strip_count'] == 3
 
 
 def test_enterprise_system_area_carries_only_the_outer_ring():

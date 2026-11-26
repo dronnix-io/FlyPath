@@ -357,6 +357,33 @@ def test_system_route_turns_without_stopping_like_pilot2():
     assert 'reachPoint' in last and 'stopTimeLapse' in last and 'gimbalAngleUnlock' in last
 
 
+def test_system_turn_damping_is_a_third_of_a_short_leg():
+    """Pilot 2 damps a coordinated turn by a third of the shorter neighbouring
+    leg, up to 10 m."""
+    short = [(-114.0, 51.0), (-114.0, 51.001), (-113.9997, 51.001), (-113.9997, 51.0)]   # ~21 m connector
+    _, wl = _ent_files(waypoints=short)
+    damping = [float(value) for value in _tags(wl, 'waypointTurnDampingDist')]
+    assert damping[0] == damping[-1] == 0
+    assert abs(damping[1] - 21.0 / 3) < 0.1 and damping[2] == damping[1]
+
+
+def test_system_distance_interval_shot_like_pilot2():
+    _, wl = _ent_files(shoot_type='distance')
+    assert 'multipleDistance' in wl and 'startContinuousShooting' in wl
+    assert 'startTimeLapse' not in wl and 'multipleTiming' not in wl
+    last = wl.rsplit('<Placemark>', 1)[1]
+    assert 'stopContinuousShooting' in last and 'gimbalAngleUnlock' in last
+
+
+def test_system_corridor_is_a_pilot2_linear_route():
+    """Pilot 2's own linear routes: direction 0 and no takeoff reference."""
+    tpl, wl = _ent_files(polygon=None, line=WPS[:2], buffer_m=50.0)
+    assert _tags(tpl, 'templateType') == ['mappingStrip']
+    assert _tags(tpl, 'direction') == ['0']
+    assert _tags(tpl, 'leftExtend') == _tags(tpl, 'rightExtend') == ['50']
+    assert 'takeOffRefPoint' not in tpl
+
+
 def test_system_direction_is_pilot2_clockwise_bearing():
     """FlyPath's direction is counter-clockwise; Pilot 2 reads a clockwise
     bearing, so the same lines need the mirrored value."""

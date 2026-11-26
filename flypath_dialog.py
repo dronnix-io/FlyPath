@@ -2987,6 +2987,10 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             # DJI Pilot 2 has no cross-hatch for a 2D area route.
             self.crossHatchCheck.setChecked(False)
             self.crossHatchCheck.setVisible(False)
+            # Nor mission breaks for a linear route: it is one mission.
+            if self.setBreaksBtn.isChecked():
+                self.setBreaksBtn.setChecked(False)
+            self._set_row_visible(self._organizer_form, self.setBreaksBtn, False)
             self._set_row_visible(self._route_form, self.terrainToleranceSpin,
                                   kind == '2d' and self._altitude_mode() == 'agl')
 
@@ -3899,6 +3903,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         if self._mission_kind() == 'panorama':
             return self._panorama_request_from_ui()
         if self._mission_kind() == 'corridor':
+            if self._enterprise_system():
+                return self._enterprise_strip_request()
             return self._corridor_request_from_ui()
         drone = self._selected_drone()
         if not drone.profile_code():
@@ -3936,15 +3942,40 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             reverse_route=self.reverseRouteCheck.isChecked(),
         )
 
+    def _enterprise_strip_request(self):
+        """An enterprise System corridor, planned by the engine's DJI Pilot 2
+        linear-route rules: the centre line, and the Buffer covered each side."""
+        drone = self._selected_drone()
+        if not drone.profile_code():
+            raise ValueError('%s has no shared engine profile.' % drone.name)
+        try:
+            line = survey_geometry.line_vertices(self._survey_line, self._survey_line_crs)
+        except survey_geometry.MultipartLineError as exc:
+            raise ValueError('A DJI Pilot 2 linear route needs one centre line; this survey has '
+                             '%d separate lines. Plan them as separate missions.' % exc.args[0]) from None
+        return planning_adapter.build_enterprise_strip_request(
+            centre_line=line,
+            drone_profile_id=drone.profile_code(),
+            altitude_m=self.altitudeSpin.value(),
+            speed_m_s=self.speedSpin.value(),
+            side_overlap_ratio=self.sideOverlapSpin.value() / 100.0,
+            front_overlap_ratio=self.frontOverlapSpin.value() / 100.0,
+            extend_m=self.bufferSpin.value(),
+            shoot_type=self._photo_mode(),
+            finish_action=self.finishActionCombo.currentText(),
+        )
+
     def _dji_route(self):
         """The engine's DJI Pilot 2 values for the KMZ of an enterprise System
-        2D route, or None for any other plan."""
+        route (area or linear), or None for any other plan."""
         result = self._planning.result
-        if not result or result.get('operation') != 'plan_enterprise_area':
+        operation = (result or {}).get('operation')
+        if operation not in ('plan_enterprise_area', 'plan_enterprise_strip'):
             return None
         route = result['dji_route']
-        return {'direction_deg': route['direction_deg'],
+        return {'direction_deg': route.get('direction_deg'),
                 'shoot_interval_s': result['capture']['shoot_interval_s'],
+                'shot_spacing_m': result['capture']['shot_spacing_m'],
                 'distance_m': route['distance_m'],
                 'duration_s': route['duration_s'],
                 'takeoff_reference': route.get('takeoff_reference')}
@@ -4023,7 +4054,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             self._terrain_flights = self._saved_corridor_terrain_flights(request, result)
         stats = result['statistics']
         self.coverageLabel.setText(f"{stats['survey_area_m2'] / 10_000:.1f} ha")
-        if request.get('operation') == 'plan_corridor':
+        if request.get('operation') in ('plan_corridor', 'plan_enterprise_strip'):
             self.corridorLengthLabel.setText(self._corridor_length_text())
         incomplete = not stats.get('estimates_complete', False)
         self.flightTimeLabel.setText(_format_duration(stats['known_estimated_seconds']))

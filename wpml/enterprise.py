@@ -74,6 +74,27 @@ def _dji_direction(spec):
     return int(math.floor(float(value) + 0.5)) % 360
 
 
+# DJI Pilot 2 measures routes on a sphere of this radius.
+_SPHERE_R = 6_371_000.0
+
+
+def _haversine(start, end):
+    """Metres between two (lon, lat) points on Pilot 2's sphere."""
+    (lon1, lat1), (lon2, lat2) = start, end
+    phi1, phi2 = math.radians(lat1), math.radians(lat2)
+    h = (math.sin((phi2 - phi1) / 2) ** 2
+         + math.cos(phi1) * math.cos(phi2) * math.sin(math.radians(lon2 - lon1) / 2) ** 2)
+    return 2 * _SPHERE_R * math.asin(math.sqrt(min(1.0, h)))
+
+
+def _turn_dampings(points):
+    """Pilot 2's coordinated-turn damping at each point: a third of the
+    shorter neighbouring leg, up to 10 m (0 at the stopping ends)."""
+    legs = [_haversine(a, b) for a, b in zip(points, points[1:])]
+    return [0.0] + [min(10.0, min(legs[i - 1], legs[i]) / 3)
+                    for i in range(1, len(points) - 1)] + [0.0]
+
+
 def _bearing(start, end):
     """Initial bearing from start to end, degrees in (-180, 180]."""
     (lon1, lat1), (lon2, lat2) = start, end
@@ -129,7 +150,8 @@ def write(drone, spec, filepath):
         ref_lat = sum(lat for _, lat in geom) / len(geom)
         ref_lon = sum(lon for lon, _ in geom) / len(geom)
     take_off_ref = f'{ref_lat:.6f},{ref_lon:.6f},0.000000'
-    template_config = _mission_config_xml(drone, spec, take_off_ref)
+    # Pilot 2's own linear routes carry no takeoff reference point.
+    template_config = _mission_config_xml(drone, spec, None if corridor else take_off_ref)
     waylines_config = _mission_config_xml(drone, spec)
     if corridor:
         template = _template_kml_strip(drone, spec, template_config, ts_ms,
@@ -503,7 +525,7 @@ def _template_kml_strip(drone, spec, mission_config, ts_ms, front_pct, side_pct)
         <wpml:elevationOptimizeEnable>0</wpml:elevationOptimizeEnable>
         <wpml:quickOrthoMappingEnable>0</wpml:quickOrthoMappingEnable>
         <wpml:shootType>{shoot}</wpml:shootType>
-        <wpml:direction>{spec.direction_deg:.0f}</wpml:direction>
+        <wpml:direction>0</wpml:direction>
         <wpml:singleLineEnable>0</wpml:singleLineEnable>
         <wpml:cuttingDistance>1000</wpml:cuttingDistance>
         <wpml:boundaryOptimEnable>0</wpml:boundaryOptimEnable>
@@ -668,10 +690,55 @@ def _photo_action_group(cam, last_index, shoot_interval, gimbal_pitch):
         </wpml:actionGroup>'''
 
 
-def _stop_capture_group(cam, last_index):
-    """The reachPoint group a native route places on its last waypoint: stop
-    the interval capture and unlock the gimbal."""
+def _distance_photo_groups(cam, last_index, photo_spacing, gimbal_pitch):
+    """Distance Interval Shot, as Pilot 2 writes it: lock the gimbal between
+    points, and every `photo_spacing` metres hold nadir and shoot."""
     p = cam.payload_position_index
+    rotate = _gimbal_rotate_action(0, gimbal_pitch, p).replace(
+        '<wpml:gimbalYawRotateEnable>0<', '<wpml:gimbalYawRotateEnable>1<')
+    return f'''        <wpml:actionGroup>
+          <wpml:actionGroupId>0</wpml:actionGroupId>
+          <wpml:actionGroupStartIndex>0</wpml:actionGroupStartIndex>
+          <wpml:actionGroupEndIndex>{last_index}</wpml:actionGroupEndIndex>
+          <wpml:actionGroupMode>sequence</wpml:actionGroupMode>
+          <wpml:actionTrigger>
+            <wpml:actionTriggerType>betweenAdjacentPoints</wpml:actionTriggerType>
+          </wpml:actionTrigger>
+          <wpml:action>
+            <wpml:actionId>0</wpml:actionId>
+            <wpml:actionActuatorFunc>gimbalAngleLock</wpml:actionActuatorFunc>
+            <wpml:actionActuatorFuncParam>
+              <wpml:payloadPositionIndex>{p}</wpml:payloadPositionIndex>
+            </wpml:actionActuatorFuncParam>
+          </wpml:action>
+        </wpml:actionGroup>
+        <wpml:actionGroup>
+          <wpml:actionGroupId>1</wpml:actionGroupId>
+          <wpml:actionGroupStartIndex>0</wpml:actionGroupStartIndex>
+          <wpml:actionGroupEndIndex>{last_index}</wpml:actionGroupEndIndex>
+          <wpml:actionGroupMode>sequence</wpml:actionGroupMode>
+          <wpml:actionTrigger>
+            <wpml:actionTriggerType>multipleDistance</wpml:actionTriggerType>
+            <wpml:actionTriggerParam>{_decimal(photo_spacing)}</wpml:actionTriggerParam>
+          </wpml:actionTrigger>
+{rotate}
+          <wpml:action>
+            <wpml:actionId>1</wpml:actionId>
+            <wpml:actionActuatorFunc>startContinuousShooting</wpml:actionActuatorFunc>
+            <wpml:actionActuatorFuncParam>
+              <wpml:payloadPositionIndex>{p}</wpml:payloadPositionIndex>
+              <wpml:useGlobalPayloadLensIndex>0</wpml:useGlobalPayloadLensIndex>
+              <wpml:payloadLensIndex>{cam.image_format}</wpml:payloadLensIndex>
+            </wpml:actionActuatorFuncParam>
+          </wpml:action>
+        </wpml:actionGroup>'''
+
+
+def _stop_capture_group(cam, last_index, continuous=False):
+    """The reachPoint group a native route places on its last waypoint: stop
+    the interval (or distance) capture and unlock the gimbal."""
+    p = cam.payload_position_index
+    stop = 'stopContinuousShooting' if continuous else 'stopTimeLapse'
     return f'''        <wpml:actionGroup>
           <wpml:actionGroupId>2</wpml:actionGroupId>
           <wpml:actionGroupStartIndex>{last_index}</wpml:actionGroupStartIndex>
@@ -682,7 +749,7 @@ def _stop_capture_group(cam, last_index):
           </wpml:actionTrigger>
           <wpml:action>
             <wpml:actionId>0</wpml:actionId>
-            <wpml:actionActuatorFunc>stopTimeLapse</wpml:actionActuatorFunc>
+            <wpml:actionActuatorFunc>{stop}</wpml:actionActuatorFunc>
             <wpml:actionActuatorFuncParam>
               <wpml:payloadPositionIndex>{p}</wpml:payloadPositionIndex>
               <wpml:payloadLensIndex>{cam.image_format}</wpml:payloadLensIndex>
@@ -730,11 +797,12 @@ def _dsm_path(spec):
     return 'wpmz/res/dsm/' + spec.dsm[0]
 
 
-def _route_placemark(idx, lon, lat, alt, speed, action_groups_xml, heading, stop):
+def _route_placemark(idx, lon, lat, alt, speed, action_groups_xml, heading, stop, damping=10.0):
     """One System-mode route point in waylines.wpml, as Pilot 2 writes its own:
     the first and last points stop, the others are coordinated turns, and each
     point faces the next one (the last has no heading)."""
-    turn = ('toPointAndStopWithDiscontinuityCurvature', 0) if stop else ('coordinateTurn', 10)
+    turn = (('toPointAndStopWithDiscontinuityCurvature', 0) if stop
+            else ('coordinateTurn', _decimal(damping)))
     angle, enabled = ('0', 0) if heading is None else (_decimal(heading), 1)
     return f'''      <Placemark>
         <Point>
@@ -773,18 +841,25 @@ def _waylines_wpml(drone, spec, mission_config, shoot_interval):
     pts = spec.waypoints
     last = len(pts) - 1
     route = spec.dji_route or {}
+    dampings = _turn_dampings(pts)
+    distance_shoot = spec.shoot_type == 'distance'
+    photo_spacing = route.get('shot_spacing_m') or (
+        cam.footprint_along(spec.altitude_m) * (1.0 - spec.front_overlap))
     blocks = []
     for i, (lon, lat) in enumerate(pts):
         groups = ''
         if i == 0:
-            groups += '\n' + _photo_action_group(cam, last, shoot_interval, spec.gimbal_pitch)
+            groups += '\n' + (_distance_photo_groups(cam, last, photo_spacing, spec.gimbal_pitch)
+                               if distance_shoot else
+                               _photo_action_group(cam, last, shoot_interval, spec.gimbal_pitch))
         if i == last and last > 0:
-            groups += '\n' + _stop_capture_group(cam, last)
+            groups += '\n' + _stop_capture_group(cam, last, continuous=distance_shoot)
         heading = _bearing(pts[i], pts[i + 1]) if i < last else None
         # Terrain follow (AGL): each point's own WGS84 height (ground + altitude).
         height = spec.heights[i] if spec.heights else spec.altitude_m
         blocks.append(_route_placemark(i, lon, lat, height, spec.speed_ms,
-                                       groups, heading, stop=i in (0, last)))
+                                       groups, heading, stop=i in (0, last),
+                                       damping=dampings[i]))
     marks = '\n'.join(blocks)
     # Pilot 2 reads an AGL route's heights as WGS84 (its own AGL routes are
     # DSM ground + altitude); relative heights would sit about 1 km too low.
