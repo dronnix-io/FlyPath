@@ -1542,22 +1542,6 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         form.addRow('Altitude', self.altitudeSpin)
         self._build_low_altitude_rows(form)   # opt-in below the usual minimum
 
-        # Enterprise System 2D: how DJI Pilot 2 holds the altitude. AGL is Pilot
-        # 2's terrain follow, from the terrain data it downloads itself.
-        self.altitudeModeCombo = QComboBox()
-        self.altitudeModeCombo.addItem('ALT: above takeoff', 'alt')
-        self.altitudeModeCombo.addItem('AGL: terrain follow', 'agl')
-        self._tip(self.altitudeModeCombo,
-            'How DJI Pilot 2 holds the altitude. ALT: the altitude is above the '
-            'takeoff point and the route is flat. AGL: terrain follow; FlyPath '
-            'adds points along the lines where the ground moves more than the '
-            'Tolerance and sets each one this height above the ground, from the '
-            'DEM (or online elevation tiles without one). The mission carries a '
-            'DSM of the area, so Pilot 2 needs no download. Take off from the '
-            'start point. The stats are for the flat route.')
-        form.addRow('Altitude Mode', self.altitudeModeCombo)
-        self._set_row_visible(form, self.altitudeModeCombo, False)   # System 2D only
-
         self.gsdSpin = QDoubleSpinBox()
         self.gsdSpin.setRange(0.10, 20.0)
         self.gsdSpin.setValue(1.0)
@@ -1860,6 +1844,23 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         cover_layout.addLayout(pair_layout)
         cover_layout.addWidget(self.terrainFollowCheck)
         form.addRow(cover_layout)
+
+        # Enterprise System 2D: how DJI Pilot 2 holds the altitude. It takes
+        # the place of Terrain follow, which System mode hides; AGL is terrain
+        # follow built by FlyPath.
+        self.altitudeModeCombo = QComboBox()
+        self.altitudeModeCombo.addItem('ALT: above takeoff', 'alt')
+        self.altitudeModeCombo.addItem('AGL: terrain follow', 'agl')
+        self._tip(self.altitudeModeCombo,
+            'How DJI Pilot 2 holds the altitude. ALT: the altitude is above the '
+            'takeoff point and the route is flat. AGL: terrain follow; FlyPath '
+            'adds points along the lines where the ground moves more than the '
+            'Terrain Tolerance and sets each one the altitude above the ground, '
+            'from the DEM (or online elevation tiles without one). The mission '
+            'carries a DSM of the area, so Pilot 2 needs no download. Take off '
+            'from the start point. The stats are for the flat route.')
+        form.addRow('Altitude Mode', self.altitudeModeCombo)
+        self._set_row_visible(form, self.altitudeModeCombo, False)   # System 2D only
 
         self.terrainToleranceSpin = QDoubleSpinBox()
         self.terrainToleranceSpin.setRange(1.0, 100.0)
@@ -2947,7 +2948,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._set_row_visible(self._mission_form, self._captureRow, not enterprise)
         self._set_row_visible(self._mission_form, self._entModeRow, enterprise)
         self._set_row_visible(self._flight_form, self.photoModeCombo, ent_system)
-        self._set_row_visible(self._flight_form, self.altitudeModeCombo,
+        self._set_row_visible(self._route_form, self.altitudeModeCombo,
                               ent_system and kind == '2d')
 
         splitting = not ent_system and kind != 'panorama'
@@ -3082,6 +3083,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         # for corridors (reverse route and terrain follow work with corridors).
         self.crossHatchCheck.setVisible(mapping_2d)
         self.reverseRouteCheck.setVisible(grid or corridor)
+        # Every kind has terrain follow; enterprise System mode hides it below
+        # (Altitude Mode takes its place), so show it again for the others.
+        self.terrainFollowCheck.setVisible(True)
         if not mapping_2d:
             self.crossHatchCheck.setChecked(False)
         self._set_row_visible(self._organizer_form, self.setBreaksBtn, corridor)
