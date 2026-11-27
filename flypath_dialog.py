@@ -1110,6 +1110,21 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
     # ── Hover-hint helper ─────────────────────────────────────────────────
 
+    def _set_oblique_pitch_range(self, system):
+        """Pilot 2 Smart Oblique takes -80 to -45; every other mode keeps
+        -85 to -20 and gets back the angle it had before System mode."""
+        spin = self.obliquePitchSpin
+        if system:
+            if getattr(self, '_pitch_before_system', None) is None:
+                self._pitch_before_system = spin.value()
+            spin.setRange(-80, -45)
+            return
+        spin.setRange(-85, -20)
+        saved = getattr(self, '_pitch_before_system', None)
+        self._pitch_before_system = None
+        if saved is not None:
+            spin.setValue(saved)
+
     def _tip(self, widget, text):
         """Attach a hover hint to widget — shown in the info bar, not as a tooltip."""
         widget.setToolTip('')   # disable floating tooltip
@@ -2969,7 +2984,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         # for the other modes.
         self.sameTakeoffCheck.setVisible(not ent_system)
         if not ent_system:
-            self.obliquePitchSpin.setRange(-85, -20)
+            self._set_oblique_pitch_range(system=False)
         if not ent_system and getattr(self, '_split_off_for_system', False):
             # Leaving System mode restores the splitting it turned off.
             self._split_off_for_system = False
@@ -3004,10 +3019,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                                   self._altitude_mode() == 'agl')
             # Smart Oblique has one pitch setting; Pilot 2 picks the views.
             # Pilot 2 accepts 10 to 45 degrees from vertical: -80 to -45.
-            if kind == 'oblique':
-                self.obliquePitchSpin.setRange(-80, -45)
-            else:
-                self.obliquePitchSpin.setRange(-85, -20)
+            self._set_oblique_pitch_range(system=kind == 'oblique')
             if kind == 'oblique':
                 self._set_row_visible(self._flight_form, self._obliquePatternRow, False)
                 self._set_row_visible(self._flight_form, self.obliqueNadirCheck, False)
