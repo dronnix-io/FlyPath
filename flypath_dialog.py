@@ -140,6 +140,9 @@ from .panorama_controller import PANORAMA_LABEL, PanoramaMixin
 from .low_altitude_controller import LowAltitudeMixin
 
 OBLIQUE_LABEL = 'Oblique Mapping'
+MISSION_TYPES = ('2D Mapping', OBLIQUE_LABEL, 'Corridor Mapping', ORBIT_LABEL, PANORAMA_LABEL)
+# DJI Pilot 2's own routes (area, Smart Oblique, linear): System mode.
+SYSTEM_MISSION_TYPES = MISSION_TYPES[:3]
 _GEOD = Geod(ellps='WGS84')
 _COMPASS = ('N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW')
 _OBLIQUE_PASS_NAMES = {'nadir': 'Nadir', 'grid': 'Grid', 'cross_grid': 'Cross grid'}
@@ -1251,20 +1254,46 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             'and Mavic 3 Enterprise series) fly a DJI mapping route (System) '
             'or FlyPath\'s '
             'waypoints (Waypoint).')
+        # Enterprise mission mode, beside Platform: System (DJI Pilot 2 lays
+        # out its own mapping route: 2D, Smart Oblique or linear) or Waypoint
+        # (Pilot 2 flies FlyPath's waypoints). It sets the Mission Type list.
+        self.entSystemRadio = _SegmentButton('System')
+        self.entWaypointRadio = _SegmentButton('Waypoint')
+        self.entSystemRadio.setChecked(True)
+        self._entModeGroup = QButtonGroup(self)
+        self._entModeGroup.addButton(self.entSystemRadio)
+        self._entModeGroup.addButton(self.entWaypointRadio)
+        self._tip(self.entSystemRadio,
+            'System: DJI Pilot 2 lays out the flight lines itself from a DJI '
+            'mapping route (an area route for 2D Mapping, Smart Oblique for '
+            'Oblique Mapping, a linear route for Corridor Mapping). Orbit and '
+            'Panorama are in Waypoint mode.')
+        self._tip(self.entWaypointRadio,
+            'Waypoint: DJI Pilot 2 flies FlyPath\'s waypoints and takes a photo '
+            'at each one, like a consumer full-automatic mission. Every mission '
+            'type is available.')
         platform_row = QWidget()
         platform_layout = QHBoxLayout(platform_row)
         platform_layout.setContentsMargins(0, 0, 0, 0)
+        platform_layout.setSpacing(8)
         platform_layout.addWidget(_segmented(self.platformConsumerRadio,
                                              self.platformEnterpriseRadio))
+        platform_layout.addSpacing(10)
+        self._entModeRow = QWidget()   # shown for enterprise only
+        ent_mode_layout = QHBoxLayout(self._entModeRow)
+        ent_mode_layout.setContentsMargins(0, 0, 0, 0)
+        ent_mode_layout.setSpacing(8)
+        mode_caption = QLabel('Mode')
+        mode_caption.setObjectName('inlineFormLabel')
+        ent_mode_layout.addWidget(mode_caption)
+        ent_mode_layout.addWidget(_segmented(self.entSystemRadio, self.entWaypointRadio))
+        self._entModeRow.setVisible(False)   # consumer by default
+        platform_layout.addWidget(self._entModeRow)
         platform_layout.addStretch()
         form.addRow('Platform', platform_row)
 
         self.missionTypeCombo = QComboBox()
-        self.missionTypeCombo.addItem('2D Mapping')
-        self.missionTypeCombo.addItem(OBLIQUE_LABEL)
-        self.missionTypeCombo.addItem('Corridor Mapping')
-        self.missionTypeCombo.addItem(ORBIT_LABEL)
-        self.missionTypeCombo.addItem(PANORAMA_LABEL)
+        self.missionTypeCombo.addItems(list(MISSION_TYPES))
         self._tip(self.missionTypeCombo,
             'The kind of mission to plan. 2D Mapping flies a grid over a survey '
             'polygon. Oblique Mapping flies that grid with a tilted camera, once '
@@ -1331,31 +1360,6 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         capture_layout.addStretch()
         self._captureRow = capture_row
         form.addRow('Capture', capture_row)
-
-        # Enterprise mission mode, shown for enterprise in place of Capture.
-        # System: DJI Pilot 2 lays out the flight from its own mapping route
-        # (2D and Corridor only). Waypoint: Pilot 2 flies FlyPath's waypoints.
-        self.entSystemRadio = _SegmentButton('System')
-        self.entWaypointRadio = _SegmentButton('Waypoint')
-        self.entSystemRadio.setChecked(True)
-        self._entModeGroup = QButtonGroup(self)
-        self._entModeGroup.addButton(self.entSystemRadio)
-        self._entModeGroup.addButton(self.entWaypointRadio)
-        self._tip(self.entSystemRadio,
-            'System: DJI Pilot 2 lays out the flight lines itself from a DJI '
-            'mapping route (an area route for 2D Mapping, a linear route for '
-            'Corridor Mapping). Oblique, Orbit and Panorama fly as Waypoint.')
-        self._tip(self.entWaypointRadio,
-            'Waypoint: DJI Pilot 2 flies FlyPath\'s waypoints and takes a photo '
-            'at each one, like a consumer full-automatic mission.')
-        ent_mode_row = QWidget()
-        ent_mode_layout = QHBoxLayout(ent_mode_row)
-        ent_mode_layout.setContentsMargins(0, 0, 0, 0)
-        ent_mode_layout.addWidget(_segmented(self.entSystemRadio, self.entWaypointRadio))
-        ent_mode_layout.addStretch()
-        self._entModeRow = ent_mode_row
-        form.addRow('Mode', ent_mode_row)
-        self._set_row_visible(form, ent_mode_row, False)   # consumer by default
 
         self.droneModelCombo = QComboBox()
         self._tip(self.droneModelCombo,
@@ -2946,27 +2950,19 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         """Show the controls of the selected platform. Runs after the mission
         kind's own layout, so the enterprise rules win.
 
-        Enterprise swaps Capture and Flight Path for Mode. System mode exists
-        for 2D and Corridor only (DJI's area and linear routes); other kinds fly
-        as Waypoint. In System mode Pilot 2 lays out one route itself, so
+        Enterprise hides Capture and Flight Path and shows Mode beside
+        Platform. System mode lists 2D, Oblique and Corridor only (DJI's area,
+        Smart Oblique and linear routes); Waypoint lists every kind. In System mode Pilot 2 lays out one route itself, so
         splitting, Max Waypoints, reverse route and terrain follow do not apply,
         and Photo Mode is its setting. Reverse stays for an area route; Pilot 2
         has no cross-hatch for one."""
         enterprise = self._is_enterprise()
+        self._refresh_mission_types()
         kind = self._mission_kind()
-        # Pilot 2's own route types: area (2D), Smart Oblique and linear.
-        system_ok = kind in ('2d', 'corridor', 'oblique')
-        if enterprise and not system_ok and self.entSystemRadio.isChecked():
-            blocked = self.entWaypointRadio.blockSignals(True)
-            blocked_sys = self.entSystemRadio.blockSignals(True)
-            self.entWaypointRadio.setChecked(True)
-            self.entSystemRadio.blockSignals(blocked_sys)
-            self.entWaypointRadio.blockSignals(blocked)
-        self.entSystemRadio.setEnabled(system_ok)
         ent_system = enterprise and self._enterprise_mode() == 'system'
 
         self._set_row_visible(self._mission_form, self._captureRow, not enterprise)
-        self._set_row_visible(self._mission_form, self._entModeRow, enterprise)
+        self._entModeRow.setVisible(enterprise)
         # Smart Oblique shoots on its own view cycle: no Photo Mode.
         self._set_row_visible(self._flight_form, self.photoModeCombo,
                               ent_system and kind != 'oblique')
@@ -3058,6 +3054,32 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
     def _path_curved(self):
         """True if the user picked the curved (DJI-native) flight-path style."""
         return self.pathCurvedRadio.isChecked()
+
+    def _refresh_mission_types(self):
+        """List the mission types of the chosen mode: System offers Pilot 2's
+        own routes (2D, Smart Oblique, linear), every other mode all types. A
+        type the list drops falls back to 2D Mapping; a mission being loaded
+        keeps its type and flies as Waypoint instead."""
+        combo = self.missionTypeCombo
+        current = combo.currentText()
+        system = self._enterprise_system()
+        if system and current not in SYSTEM_MISSION_TYPES and self._loading_mission:
+            for button in (self.entSystemRadio, self.entWaypointRadio):
+                button.blockSignals(True)
+            self.entWaypointRadio.setChecked(True)
+            for button in (self.entSystemRadio, self.entWaypointRadio):
+                button.blockSignals(False)
+            system = False
+        wanted = SYSTEM_MISSION_TYPES if system else MISSION_TYPES
+        if tuple(combo.itemText(i) for i in range(combo.count())) == wanted:
+            return
+        blocked = combo.blockSignals(True)
+        combo.clear()
+        combo.addItems(list(wanted))
+        combo.setCurrentText(current if current in wanted else wanted[0])
+        combo.blockSignals(blocked)
+        if combo.currentText() != current:
+            self._on_mission_type_changed()
 
     def _mission_kind(self):
         """'corridor', 'orbit', 'oblique', 'panorama', or '2d' (the default 2D grid)."""
