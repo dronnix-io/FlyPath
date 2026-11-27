@@ -1693,7 +1693,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._tip(self.obliquePitchSpin,
             'Camera angle of the oblique passes. -90° would look straight down; '
             'angles from -45° to -60° suit 3D models. Each oblique pass is moved '
-            'out from the area so the photo centres still land inside it.')
+            'out from the area so the photo centres still land inside it. '
+            'DJI Pilot 2 Smart Oblique (System mode) takes -80° to -45°, which '
+            'Pilot 2 shows as 10° to 45°.')
         form.addRow('Camera Angle', self.obliquePitchSpin)
         self.obliqueNadirCheck = QCheckBox('Fly a nadir pass')
         self.obliqueNadirCheck.setChecked(True)
@@ -2967,7 +2969,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         # for the other modes.
         self.sameTakeoffCheck.setVisible(not ent_system)
         if not ent_system:
-            self.obliquePitchSpin.setMaximum(-20)
+            self.obliquePitchSpin.setRange(-85, -20)
         if not ent_system and getattr(self, '_split_off_for_system', False):
             # Leaving System mode restores the splitting it turned off.
             self._split_off_for_system = False
@@ -3001,7 +3003,11 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             self._set_row_visible(self._route_form, self.terrainToleranceSpin,
                                   self._altitude_mode() == 'agl')
             # Smart Oblique has one pitch setting; Pilot 2 picks the views.
-            self.obliquePitchSpin.setMaximum(-30 if kind == 'oblique' else -20)
+            # Pilot 2 accepts 10 to 45 degrees from vertical: -80 to -45.
+            if kind == 'oblique':
+                self.obliquePitchSpin.setRange(-80, -45)
+            else:
+                self.obliquePitchSpin.setRange(-85, -20)
             if kind == 'oblique':
                 self._set_row_visible(self._flight_form, self._obliquePatternRow, False)
                 self._set_row_visible(self._flight_form, self.obliqueNadirCheck, False)
