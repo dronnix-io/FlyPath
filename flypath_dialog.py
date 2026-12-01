@@ -378,6 +378,10 @@ _BATTERY_RESERVE = 0.30
 # Default waypoints per full-auto sub-mission (DJI caps a mission at ~200);
 # smaller keeps each mission quick and manageable. User adjustable.
 _DEFAULT_MAX_WAYPOINTS = 70
+# Most waypoints one mission may take: DJI Fly about 200, DJI Pilot 2
+# (enterprise drones) 2,000 (the engine's limits).
+_MAX_WAYPOINTS_CONSUMER = 200
+_MAX_WAYPOINTS_ENTERPRISE = 2000
 
 # ── Dark stylesheet (Litchi-inspired) ─────────────────────────────────────
 STYLESHEET = """
@@ -1801,11 +1805,12 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         form.addRow('Minimum Flights', self.splitSpin)
 
         self.maxWaypointsSpin = QSpinBox()
-        self.maxWaypointsSpin.setRange(2, 200)
+        self.maxWaypointsSpin.setRange(2, _MAX_WAYPOINTS_CONSUMER)
         self.maxWaypointsSpin.setValue(_DEFAULT_MAX_WAYPOINTS)
         self._tip(self.maxWaypointsSpin,
-            'Maximum waypoints per mission. DJI caps a mission at about 200 '
-            'waypoints, so the survey is split so no mission exceeds this. '
+            'Maximum waypoints per mission. DJI Fly caps a mission at about 200 '
+            'waypoints and DJI Pilot 2 (enterprise drones) at 2,000, so the '
+            'survey is split so no mission exceeds this. '
             'Full-automatic places one waypoint per photo; semi-automatic uses '
             'two per flight line. Lower it for shorter, more manageable missions.')
         form.addRow('Max Waypoints', self.maxWaypointsSpin)
@@ -2126,8 +2131,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
              'Total length of the corridor centre line (corridor missions only).'),
             ('waypointsLabel',  'Waypoints',
              'Total waypoints in the mission: turn points in semi-automatic, one '
-             'per photo in full-automatic. DJI Fly caps a mission near 200, so '
-             'the survey is split to stay under the Max Waypoints value.'),
+             'per photo in full-automatic. DJI Fly caps a mission near 200 and '
+             'DJI Pilot 2 at 2,000, so the survey is split to stay under the '
+             'Max Waypoints value.'),
             ('photosLabel',     'Photos',
              'Estimated number of photos the camera will take during the mission.'),
             ('frontOverlapStatLabel', 'Front Overlap',
@@ -2972,6 +2978,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
         self._set_row_visible(self._mission_form, self._captureRow, not enterprise)
         self._entModeRow.setVisible(enterprise)
+        self.maxWaypointsSpin.setMaximum(
+            _MAX_WAYPOINTS_ENTERPRISE if enterprise else _MAX_WAYPOINTS_CONSUMER)
         # Smart Oblique shoots on its own view cycle: no Photo Mode.
         self._set_row_visible(self._flight_form, self.photoModeCombo,
                               ent_system and kind != 'oblique')

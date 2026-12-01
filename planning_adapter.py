@@ -4,7 +4,7 @@ import math
 import re
 
 from .flypath_engine.planning import (
-    DIRECTION_CONVENTION, PlanningError as _PlanningError, plan_2d,
+    DIRECTION_CONVENTION, PlanningError as _PlanningError, plan_2d, waypoint_limit_cap,
 )
 from .flypath_engine.precision import CANONICAL_CONTRACT_VERSION as CONTRACT_VERSION
 from .flypath_engine.oblique import plan_oblique
@@ -15,7 +15,7 @@ from .flypath_engine.enterprise import (
     DIRECTION_CONVENTION as DJI_DIRECTION_CONVENTION, plan_enterprise_area, plan_enterprise_oblique,
     plan_enterprise_strip,
 )
-from .flypath_engine.profiles import PROFILE_VERSION
+from .flypath_engine.profiles import PROFILE_VERSION, drone_profile
 from .terrain import heights_above_takeoff
 
 
@@ -527,6 +527,15 @@ def consume_result(request, result, *, require_supported=True,
     return consumed
 
 
+def _waypoint_cap(profile_code):
+    """Most waypoints per flight for a drone: 2,000 for an enterprise drone
+    (DJI Pilot 2), else 200."""
+    try:
+        return waypoint_limit_cap(drone_profile(profile_code)[1])
+    except (KeyError, TypeError):
+        return 200
+
+
 def validate_mission_provenance(mission):
     """Validate a saved plan once and return its compatibility and flights."""
     result = mission.get('planning_result')
@@ -539,7 +548,7 @@ def validate_mission_provenance(mission):
     split_max_wp = settings.get('split_max_wp',
                                 split_request.get('max_waypoints_per_flight')
                                 if isinstance(split_request, dict) else None)
-    if type(split_max_wp) is not int or not 2 <= split_max_wp <= 200:
+    if type(split_max_wp) is not int or not 2 <= split_max_wp <= _waypoint_cap(mission.get('drone_model')):
         raise ValueError('The saved maximum waypoint count is invalid.')
     finish_action = settings.get('finish_action', 'goHome')
     oblique = settings.get('mapping_style') == 'oblique'
