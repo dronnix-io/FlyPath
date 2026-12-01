@@ -16,6 +16,7 @@ from .flypath_engine.enterprise import (
     plan_enterprise_strip,
 )
 from .flypath_engine.profiles import PROFILE_VERSION, drone_profile
+from .flypath_engine.flight_accounting import REPLAY_ENGINE_VERSIONS
 from .terrain import heights_above_takeoff
 
 
@@ -307,22 +308,23 @@ def build_enterprise_strip_request(*, centre_line, drone_profile_id, altitude_m,
 
 
 def plan(request, *, engine_version=None):
-    """Run the bundled engine; consumers validate the returned result once."""
+    """Run the bundled engine; consumers validate the returned result once.
+    `engine_version` replays a saved result with that engine's rules."""
     if request.get('operation') == 'plan_orbit':
-        return plan_orbit(request)
+        return plan_orbit(request, engine_version=engine_version)
     if request.get('operation') == 'plan_panorama':
-        return plan_panorama(request)
+        return plan_panorama(request, engine_version=engine_version)
     if request.get('operation') == 'plan_oblique':
         return plan_oblique(request, engine_version=engine_version)
     if request.get('operation') == 'plan_corridor':
-        return plan_corridor(request)
+        return plan_corridor(request, engine_version=engine_version)
     if request.get('operation') == 'plan_enterprise_area':
         return plan_enterprise_area(request)
     if request.get('operation') == 'plan_enterprise_strip':
         return plan_enterprise_strip(request)
     if request.get('operation') == 'plan_enterprise_oblique':
         return plan_enterprise_oblique(request)
-    return plan_2d(request)
+    return plan_2d(request, engine_version=engine_version)
 
 
 def corridor_sample_points(request):
@@ -754,7 +756,10 @@ def validate_mission_provenance(mission):
     supported = (request.get('contract_version') in SUPPORTED_CONTRACT_VERSIONS
                  and result.get('contract_version') == request.get('contract_version')
                  and result.get('engine_version') in SUPPORTED_ENGINE_VERSIONS)
-    replay_version = result['engine_version'] if oblique else None
+    # Replay with the rules of the engine that saved it (2.4.0 changed the
+    # full-auto time and the oblique flights).
+    replay_version = (result['engine_version']
+                      if supported and result['engine_version'] in REPLAY_ENGINE_VERSIONS else None)
     if supported and not results_match(
             {**plan(request, engine_version=replay_version), 'engine_version': result['engine_version']}, result):
         kind = 'orbit' if settings.get('mapping_style') == 'orbit' else 'planning'

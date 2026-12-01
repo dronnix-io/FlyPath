@@ -151,6 +151,17 @@ _OBLIQUE_PASS_NAMES = {'nadir': 'Nadir', 'grid': 'Grid', 'cross_grid': 'Cross gr
 _AGL_MAX_POINTS = 4000
 
 
+def _waypoint_sources(originals, points):
+    """For each of `points` (the originals with waypoints added between them),
+    the index of the original waypoint whose leg it is on."""
+    sources, next_index = [], 0
+    for point in points:
+        if next_index < len(originals) and point == originals[next_index]:
+            next_index += 1
+        sources.append(max(0, next_index - 1))
+    return sources
+
+
 def _full_auto_seconds(missions, speed, interval):
     """Full-auto flight time of (lon, lat) missions: the start hover (3 s)
     plus each leg by the engine's stop rule, never less than the camera's
@@ -3328,18 +3339,30 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             shared = below(rows[0]['position']['longitude_deg'], rows[0]['position']['latitude_deg'])
             for flight in result['flights']:
                 start, end = flight['route_start_waypoint_index'], flight['route_end_waypoint_index']
-                points = [(row['position']['longitude_deg'], row['position']['latitude_deg'])
-                          for row in rows[start:end + 1]]
-                survey_pass = passes[rows[start]['pass_index']]
-                # Fast passes face the way they fly, so each leg looks along itself.
-                legs = [survey_pass['heading_deg'] if survey_pass['heading_deg'] is not None
-                        else _GEOD.inv(a[0], a[1], b[0], b[1])[0]
-                        for a, b in zip(points, points[1:])] or [survey_pass['heading_deg'] or 0.0]
+                originals = [(row['position']['longitude_deg'], row['position']['latitude_deg'])
+                             for row in rows[start:end + 1]]
+                points = list(originals)
+                # A flight may run on from one pass into the next (engine 2.4.0).
+                point_passes = [passes[row['pass_index']] for row in rows[start:end + 1]]
+                # Where each waypoint's camera looks: a Full pass holds its
+                # heading; Fast passes face the way they fly, along the leg
+                # from the waypoint (or into it, at a pass's or flight's end).
+                looks = []
+                for index, survey_pass in enumerate(point_passes):
+                    if survey_pass['heading_deg'] is not None:
+                        looks.append(survey_pass['heading_deg'])
+                        continue
+                    leg = (index if index + 1 < len(points) and point_passes[index + 1] is survey_pass
+                           else index - 1)
+                    looks.append(_GEOD.inv(points[leg][0], points[leg][1],
+                                           points[leg + 1][0], points[leg + 1][1])[0]
+                                 if leg >= 0 else 0.0)
 
-                def ground(lon, lat, leg, survey_pass=survey_pass, legs=legs):
-                    if survey_pass['kind'] == 'nadir':
+                def ground(lon, lat, leg, point_passes=point_passes, looks=looks):
+                    at = min(leg, len(point_passes) - 1)
+                    if point_passes[at]['kind'] == 'nadir':
                         return below(lon, lat)
-                    ahead = _GEOD.fwd(lon, lat, legs[min(leg, len(legs) - 1)], offset)
+                    ahead = _GEOD.fwd(lon, lat, looks[at], offset)
                     return max(below(lon, lat), below(ahead[0], ahead[1]))
 
                 if full:
@@ -3352,7 +3375,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 base = (shared if self.sameTakeoffCheck.isChecked()
                         else below(points[0][0], points[0][1]))
                 flights.append({'waypoints': points,
-                                'heights': heights_above_takeoff(elevations, altitude, base=base)})
+                                'heights': heights_above_takeoff(elevations, altitude, base=base),
+                                'sources': _waypoint_sources(originals, points)})
             self._terrain_failed = False
         except (_TerrainError, ValueError) as exc:
             self._block_terrain_export(exc)
@@ -4353,12 +4377,19 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             return None
         rows = result['route']['waypoints']
         passes = result['oblique']['passes']
+
+        def name(survey_pass):
+            heading = survey_pass['heading_deg']
+            return _OBLIQUE_PASS_NAMES.get(survey_pass['kind']) or 'Facing %s' % _COMPASS[
+                round((heading % 360) / 45) % 8]
+
         names = []
         for flight in result['flights']:
-            survey_pass = passes[rows[flight['route_start_waypoint_index']]['pass_index']]
-            heading = survey_pass['heading_deg']
-            names.append(_OBLIQUE_PASS_NAMES.get(survey_pass['kind']) or 'Facing %s' % _COMPASS[
-                round((heading % 360) / 45) % 8])
+            start, end = flight['route_start_waypoint_index'], flight['route_end_waypoint_index']
+            flown = [rows[index]['pass_index'] for index in range(start, end + 1)]
+            # A flight that starts on a pass's last waypoint only shares its seam.
+            kept = [index for index in dict.fromkeys(flown) if flown.count(index) > 1] or flown[:1]
+            names.append(' + '.join(name(passes[index]) for index in kept))
         return names if len(names) == count else None
 
     def _update_stats(self):
@@ -5142,13 +5173,13 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 flight['headings'], flight['heights'], flight['gimbal_pitches'])
             terrain = getattr(self, '_terrain_flights', None)
             if self._mission_kind() == 'oblique' and terrain:
-                # Terrain follow may add waypoints along a leg; the pass heading
-                # and camera tilt hold for the whole flight.
+                # Terrain follow may add waypoints along a leg; each takes the
+                # heading and camera tilt of the waypoint the leg starts at.
                 plan = terrain[flight['flight']['index']]
-                count = len(plan['waypoints'])
+                sources = plan['sources']
                 heights = plan['heights']
-                headings = [headings[0]] * count if headings else None
-                pitches = [pitches[0]] * count if pitches else None
+                headings = [headings[index] for index in sources] if headings else None
+                pitches = [pitches[index] for index in sources] if pitches else None
             elif terrain:
                 # Orbit and panorama terrain follow keeps the engine waypoints
                 # and their headings and tilts; only the heights change.
@@ -5343,6 +5374,12 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                            terrain[index]['ground'] if terrain and self._mission_kind() == 'corridor' else None)
                           for index, flight in enumerate(consumed)]
             flight_actions = [flight['actions'] for flight in consumed]
+            if terrain and self._mission_kind() == 'oblique':
+                # Actions move with their waypoint when terrain adds others.
+                flight_actions = [
+                    [{**action, 'waypoint_index': terrain[index]['sources'].index(action['waypoint_index'])}
+                     for action in flight['actions']]
+                    for index, flight in enumerate(consumed)]
             if self._mission_kind() in ('corridor', 'orbit', 'oblique', 'panorama'):
                 # Each orbit, oblique or panorama flight has its own headings,
                 # heights and tilts.

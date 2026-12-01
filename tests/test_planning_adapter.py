@@ -231,7 +231,9 @@ def test_older_result_keeps_view_only_provenance():
         raise AssertionError('older engine results must remain view-only')
 
     for version in ('0.4.0', '1.0.0', '1.1.0', '1.2.0'):
-        result['engine_version'] = version
+        # A result saved by that engine (2.4.0 changed the full-auto time).
+        result = planning_adapter.plan(planned_request, engine_version=version)
+        mission['planning_result'] = result
         saved = deepcopy(mission)
         supported, _ = planning_adapter.validate_mission_provenance(mission)
         assert supported
@@ -476,6 +478,9 @@ def test_orbit_provenance_verifies_result_and_settings(contract_version):
         for version in ('1.2.0', '1.10.0', '1.1.0', '9.0.0', '1.2.x'):
             changed = deepcopy(saved)
             changed['planning_result']['engine_version'] = version
+            if version == '1.2.0' and contract_version == 1:
+                # A result saved by that engine (2.4.0 changed the full-auto time).
+                changed['planning_result'] = planning_adapter.plan(planned, engine_version=version)
             if contract_version == 1 and version in ('1.2.0', '1.10.0'):
                 supported, flights = planning_adapter.validate_mission_provenance(changed)
                 assert supported and flights[0]['headings']

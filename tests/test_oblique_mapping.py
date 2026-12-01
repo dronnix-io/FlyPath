@@ -98,12 +98,13 @@ def _test_oblique_mapping():
         assert len(planner._missions) == len(flights) == int(planner.batteriesLabel.text())
         labels = [planner.splitPartCombo.itemText(i) for i in range(planner.splitPartCombo.count())]
         rows = result['route']['waypoints']
-        kinds = [passes[rows[flight['route_start_waypoint_index']]['pass_index']]['kind'] for flight in flights]
         assert len(labels) == len(flights)
-        for label, kind in zip(labels, kinds):
-            assert label.endswith('(Nadir)') if kind == 'nadir' else '(Facing ' in label, label
-        facing = [label.split('(Facing ')[1] for label in labels if '(Facing ' in label]
-        assert sorted(set(facing)) == ['E)', 'N)', 'S)', 'W)']
+        # Flights follow the battery (engine 2.4.0), so one may fly more than
+        # one pass; its label names every pass it flies, in order.
+        assert '(Nadir' in labels[0]
+        joined = ' + '.join(labels)
+        for way in ('N', 'E', 'S', 'W'):
+            assert 'Facing %s' % way in joined, labels
 
         # Each flight is its own KMZ: the nadir pass faces along its lines,
         # the oblique passes hold their heading with the camera at -55.
@@ -123,18 +124,23 @@ def _test_oblique_mapping():
         for kmz, flight in zip(files, flights):
             with zipfile.ZipFile(kmz) as archive:
                 wpml = archive.read('wpmz/waylines.wpml').decode('utf-8')
-            survey_pass = passes[rows[flight['route_start_waypoint_index']]['pass_index']]
-            modes = set(_values(wpml, 'waypointHeadingMode'))
-            pitches = {float(value) for value in _values(wpml, 'waypointGimbalPitchAngle')}
+            start = flight['route_start_waypoint_index']
             rotations = [float(value) for value in _values(wpml, 'gimbalPitchRotateAngle')]
             assert len(_values(wpml, 'executeHeight')) == flight['waypoint_count']
-            assert rotations[0] == survey_pass['gimbal_pitch_deg']
-            if survey_pass['kind'] == 'nadir':
-                assert modes == {'followWayline'} and pitches == {-90.0}
-            else:
-                headings = {float(value) for value in _values(wpml, 'waypointHeadingAngle')}
-                assert modes == {'smoothTransition'} and pitches == {-55.0}
-                assert headings == {round(survey_pass['heading_deg'], 1)}
+            assert rotations[0] == passes[rows[start]['pass_index']]['gimbal_pitch_deg']
+            # Each waypoint flies its own pass: a flight may span passes.
+            marks = wpml.split('<Placemark>')[1:]
+            assert len(marks) == flight['waypoint_count']
+            for offset, mark in enumerate(marks):
+                survey_pass = passes[rows[start + offset]['pass_index']]
+                mode = _values(mark, 'waypointHeadingMode')[0]
+                pitch = float(_values(mark, 'waypointGimbalPitchAngle')[0])
+                if survey_pass['kind'] == 'nadir':
+                    assert mode == 'followWayline' and pitch == -90.0
+                else:
+                    heading = float(_values(mark, 'waypointHeadingAngle')[0])
+                    assert mode == 'smoothTransition' and pitch == -55.0
+                    assert heading == round(survey_pass['heading_deg'], 1)
 
         mission = planner._website_payload('Oblique')
         assert mission['settings']['oblique_pattern'] == 'full'
@@ -158,9 +164,9 @@ def _test_oblique_mapping():
         result = planner._planning.result
         passes = result['oblique']['passes']
         assert [p['kind'] for p in passes] == ['nadir', 'grid', 'cross_grid']
-        labels = [planner.splitPartCombo.itemText(i) for i in range(planner.splitPartCombo.count())]
-        assert any(label.endswith('(Grid)') for label in labels)
-        assert any(label.endswith('(Cross grid)') for label in labels)
+        # The flights' names list the passes they fly.
+        names = ' + '.join(planner._oblique_flight_passes(len(result['flights'])))
+        assert 'Grid' in names and 'Cross grid' in names
         folder = tempfile.mkdtemp()
         planner.localFolderEdit.setText(folder)
         path = str(Path(folder) / 'fast.kmz')
@@ -173,10 +179,12 @@ def _test_oblique_mapping():
         for kmz, flight in zip(files, result['flights']):
             with zipfile.ZipFile(kmz) as archive:
                 wpml = archive.read('wpmz/waylines.wpml').decode('utf-8')
-            survey_pass = passes[rows[flight['route_start_waypoint_index']]['pass_index']]
+            start = flight['route_start_waypoint_index']
             assert set(_values(wpml, 'waypointHeadingMode')) == {'followWayline'}
-            pitches = {float(value) for value in _values(wpml, 'waypointGimbalPitchAngle')}
-            assert pitches == {float(survey_pass['gimbal_pitch_deg'])}
+            # Each waypoint has its own pass's camera pitch.
+            pitches = [float(value) for value in _values(wpml, 'waypointGimbalPitchAngle')]
+            assert pitches == [float(passes[rows[start + offset]['pass_index']]['gimbal_pitch_deg'])
+                               for offset in range(flight['waypoint_count'])]
         assert {p['gimbal_pitch_deg'] for p in passes[1:]} == {-55}
 
         # Reverse route flies each pass from its other end.
@@ -314,15 +322,23 @@ def _test_oblique_terrain_follow():
         # ground below it alone would ask for.
         north = next(index for index, p in enumerate(passes)
                      if p['heading_deg'] is not None and abs(p['heading_deg']) < 45)
+        first = passes[north]['start_waypoint_index']
         flight = next(index for index, f in enumerate(result['flights'])
-                      if rows[f['route_start_waypoint_index']]['pass_index'] == north)
-        assert terrain[flight]['heights'][0] > 60 + 20000.0 * offset / 111_200 - 1
+                      if f['route_start_waypoint_index'] <= first <= f['route_end_waypoint_index'])
+        start = result['flights'][flight]['route_start_waypoint_index']
+        lon, lat = rows[first]['position']['longitude_deg'], rows[first]['position']['latitude_deg']
+        base = slope.sample(rows[start]['position']['longitude_deg'], rows[start]['position']['latitude_deg'])
+        own = 60 + slope.sample(lon, lat) - base
+        assert terrain[flight]['heights'][first - start] > own + 20000.0 * offset / 111_200 - 1
         # The exported flight carries those heights.
         settings = planner._export_settings(planning_consumed(planner, flight))
         assert settings.heights == tuple(terrain[flight]['heights'])
 
         # Semi-automatic works like 2D Mapping: waypoints are added along a leg
         # only where the ground changes by more than the terrain tolerance.
+        # A flight may now fly several passes, which then share one waypoint
+        # budget, so give the added waypoints room.
+        planner.maxWaypointsSpin.setValue(200)
         planner.captureSemiRadio.setChecked(True)
         assert planner.terrainToleranceSpin.isVisibleTo(planner)
         planner._on_preview()
