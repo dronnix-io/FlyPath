@@ -95,7 +95,11 @@ def _test_oblique_mapping():
         passes = result['oblique']['passes']
         assert [p['kind'] for p in passes] == ['nadir', 'forward', 'right', 'back', 'left']
         flights = result['flights']
-        assert len(planner._missions) == len(flights) == int(planner.batteriesLabel.text())
+        assert len(planner._missions) == len(flights)
+        # Batteries count whole flights packed by their time.
+        batteries = dialog._batteries_for(flights)
+        assert planner.batteriesLabel.text() == (str(batteries) if batteries == len(flights)
+                                                 else f'{batteries} ({len(flights)} flights)')
         labels = [planner.splitPartCombo.itemText(i) for i in range(planner.splitPartCombo.count())]
         rows = result['route']['waypoints']
         assert len(labels) == len(flights)

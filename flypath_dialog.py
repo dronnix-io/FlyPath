@@ -151,6 +151,20 @@ _OBLIQUE_PASS_NAMES = {'nadir': 'Nadir', 'grid': 'Grid', 'cross_grid': 'Cross gr
 _AGL_MAX_POINTS = 4000
 
 
+def _batteries_for(flights):
+    """Batteries the planned flights need, flown in order: one battery flies
+    whole flights until the next would take it past its usable time (each
+    flight already fits one battery on its own)."""
+    batteries, used = 0, None
+    for flight in flights:
+        seconds = flight['known_estimated_seconds']
+        if used is None or used + seconds > flight['usable_battery_seconds']:
+            batteries, used = batteries + 1, seconds
+        else:
+            used += seconds
+    return batteries
+
+
 def _waypoint_sources(originals, points):
     """For each of `points` (the originals with waypoints added between them),
     the index of the original waypoint whose leg it is on."""
@@ -386,9 +400,11 @@ _BATTERY_RESERVE = 0.30
 
 # Full-automatic capture stops at every photo waypoint: each leg is timed by
 # the engine's stop rule (speed up, brake, stop; see _full_auto_seconds).
-# Default waypoints per full-auto sub-mission (DJI caps a mission at ~200);
-# smaller keeps each mission quick and manageable. User adjustable.
-_DEFAULT_MAX_WAYPOINTS = 70
+# Default waypoints per mission, set whenever the platform changes: DJI Fly
+# (consumer) caps a mission near 200, DJI Pilot 2 (enterprise) at 2,000.
+# User adjustable.
+_DEFAULT_MAX_WAYPOINTS = 100
+_DEFAULT_MAX_WAYPOINTS_ENTERPRISE = 1000
 # Most waypoints one mission may take: DJI Fly about 200, DJI Pilot 2
 # (enterprise drones) 2,000 (the engine's limits).
 _MAX_WAYPOINTS_CONSUMER = 200
@@ -2991,6 +3007,11 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._entModeRow.setVisible(enterprise)
         self.maxWaypointsSpin.setMaximum(
             _MAX_WAYPOINTS_ENTERPRISE if enterprise else _MAX_WAYPOINTS_CONSUMER)
+        if enterprise != getattr(self, '_max_waypoints_enterprise', False):
+            # A new platform starts from its own default.
+            self._max_waypoints_enterprise = enterprise
+            self.maxWaypointsSpin.setValue(
+                _DEFAULT_MAX_WAYPOINTS_ENTERPRISE if enterprise else _DEFAULT_MAX_WAYPOINTS)
         # Smart Oblique shoots on its own view cycle: no Photo Mode.
         self._set_row_visible(self._flight_form, self.photoModeCombo,
                               ent_system and kind != 'oblique')
@@ -4218,7 +4239,12 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                                     '1 row' if rows == 1 else f'{rows} rows')
         else:
             self.linesLabel.setText(str(stats['strip_count']))
-        self.batteriesLabel.setText(str(stats.get('batteries_needed', stats['battery_count'])))
+        if 'batteries_needed' in stats:              # a Pilot 2 System route
+            self.batteriesLabel.setText(str(stats['batteries_needed']))
+        else:
+            batteries = _batteries_for(result['flights'])
+            self.batteriesLabel.setText(str(batteries) if batteries == len(result['flights'])
+                                        else f"{batteries} ({len(result['flights'])} flights)")
         if orbit and self._mission_type() != 'full':
             self.frontOverlapLabel.setText(
                 f"{result['capture']['side_overlap_ratio'] * 100:.0f} %")

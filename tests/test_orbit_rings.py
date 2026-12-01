@@ -215,7 +215,11 @@ def _test_orbits_split_into_flights_and_export_one_kmz_each():
         assert result['validation']['export_allowed'], result['validation']
         flights = result['flights']
         assert len(flights) > 1 and all(f['waypoint_count'] <= 60 for f in flights)
-        assert planner.batteriesLabel.text() == str(len(flights))
+        # Short flights split by the waypoint limit share a battery.
+        batteries = sys.modules[type(planner).__module__]._batteries_for(flights)
+        assert batteries <= len(flights)
+        assert planner.batteriesLabel.text() == (str(batteries) if batteries == len(flights)
+                                                 else f'{batteries} ({len(flights)} flights)')
         assert len(planner._missions) == len(flights)
         assert planner.splitPartCombo.count() == len(flights)
 
