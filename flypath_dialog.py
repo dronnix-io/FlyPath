@@ -114,7 +114,7 @@ from .grid_planner import (
 )
 from .flypath_engine.route import split_by_waypoint_count, split_waypoints
 from .flypath_engine.statistics import mission_statistics
-from .flypath_engine.enterprise.timing import WAYPOINT_ACCELERATION_M_S2, waypoint_leg_seconds
+from .flypath_engine.flight_accounting import WAYPOINT_ACCELERATION_M_S2, waypoint_leg_seconds
 from .corridor_planner import generate_corridor_route
 from .corridor_geometry import compute_pass_offsets
 from .takeoff_zone import gsd_variance_pct
@@ -149,6 +149,16 @@ _COMPASS = ('N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW')
 _OBLIQUE_PASS_NAMES = {'nadir': 'Nadir', 'grid': 'Grid', 'cross_grid': 'Cross grid'}
 # Terrain points an AGL System route may gain; Pilot 2 takes long routes.
 _AGL_MAX_POINTS = 4000
+
+
+def _full_auto_seconds(missions, speed, interval):
+    """Full-auto flight time of (lon, lat) missions: the start hover (3 s)
+    plus each leg by the engine's stop rule, never less than the camera's
+    shot interval."""
+    return math.fsum(
+        3.0 + math.fsum(max(waypoint_leg_seconds(measure_route(points[i:i + 2]), speed), interval)
+                        for i in range(len(points) - 1))
+        for points in missions if points)
 
 
 def _format_duration(seconds):
@@ -363,10 +373,8 @@ _IFILEOP_PS = "Add-Type -Language CSharp -TypeDefinition @'\n" + _IFILEOP_CS + "
 # `registry` (see the hardware package).
 _BATTERY_RESERVE = 0.30
 
-# Full-automatic capture stops at every photo waypoint. Each stop costs a halt
-# (decelerate + settle + accelerate, ~2.5 s from real DJI waypoint missions) or
-# the camera's shutter/write time, whichever is longer, on top of transit time.
-_HALT_S = 2.5
+# Full-automatic capture stops at every photo waypoint: each leg is timed by
+# the engine's stop rule (speed up, brake, stop; see _full_auto_seconds).
 # Default waypoints per full-auto sub-mission (DJI caps a mission at ~200);
 # smaller keeps each mission quick and manageable. User adjustable.
 _DEFAULT_MAX_WAYPOINTS = 70
@@ -4201,10 +4209,10 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         return flights
 
     def _note_waypoint_speed(self):
-        """Enterprise Waypoint mode stops at every photo. Between close photos
+        """Full auto stops at every photo. Between close photos
         the drone brakes before it reaches a high set speed, so say when the
         speed cannot shorten the flight."""
-        if not (self._is_enterprise() and self._mission_type() == 'full'):
+        if self._mission_type() != 'full':
             return
         spacing = self._shot_spacing_m
         if not spacing or spacing <= 0:
@@ -4430,14 +4438,10 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             photo_interval_s=d.camera.min_shoot_interval_s,
             battery_minutes=d.battery_safe_min,
             waypoint_count=len(waypoints),
-            stop_seconds=_HALT_S,
         )
-        if full and self._is_enterprise():
-            # DJI Pilot 2 flies it as a waypoint mission and times each leg
-            # and stop; the first waypoint hovers 3 s.
-            seconds = 3.0 + math.fsum(
-                waypoint_leg_seconds(measure_route(waypoints[i:i + 2]), speed)
-                for i in range(len(waypoints) - 1))
+        if full:
+            # Time the real legs, not the average one.
+            seconds = _full_auto_seconds([waypoints], speed, d.camera.min_shoot_interval_s)
             stats = dict(stats, flight_seconds=seconds,
                          battery_count=math.ceil(seconds / (d.battery_safe_min * 60)))
         n_photos = stats["photo_count"]
@@ -4522,9 +4526,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         # this pass and there is no per-tick double generation.
         est_dist = passes * length_m
         if full:
-            est_photos = est_dist / (self._full_auto_spacing() or 1e9)
-            per_photo  = max(_HALT_S, d.camera.min_shoot_interval_s)
-            est_min = (est_dist / speed + est_photos * per_photo) / 60.0 if speed > 0 else 0.0
+            spacing = self._full_auto_spacing() or 1e9
+            per_leg = max(waypoint_leg_seconds(spacing, speed), d.camera.min_shoot_interval_s)
+            est_min = (est_dist / spacing) * per_leg / 60.0 if speed > 0 else 0.0
         else:
             est_min = est_dist / (speed * 60.0) if speed > 0 else 0.0
         est_batteries = math.ceil(est_min / usable_min) if est_min > 0 else 1
@@ -4545,8 +4549,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
         if full:
             n_photos   = len(waypoints)
-            per_photo  = max(_HALT_S, d.camera.min_shoot_interval_s)
-            flight_min = (dist_m / speed + n_photos * per_photo) / 60.0 if speed > 0 else 0.0
+            flight_min = (_full_auto_seconds([w for w, _, _ in missions_h], speed,
+                                             d.camera.min_shoot_interval_s) / 60.0
+                          if speed > 0 else 0.0)
         else:
             # Semi: waypoints are just the vertices; the camera interval-captures
             # along the path, so photos are estimated from distance / spacing.
