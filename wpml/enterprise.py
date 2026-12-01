@@ -182,10 +182,16 @@ def _write_waypoint_mission(drone, spec, filepath, ts_ms):
             raise ValueError(f'{label} do not match the waypoints.')
     lat0 = sum(lat for _, lat in pts) / n
     lon0 = sum(lon for lon, _ in pts) / n
-    template_config = _mission_config_xml(drone, spec, f'{lat0:.6f},{lon0:.6f},0.000000')
-    waylines_config = _mission_config_xml(drone, spec)
+    # Written as Pilot 2 saves its own waypoint missions, so an import and a
+    # save in Pilot 2 change nothing: no limit-area avoidance, curved
+    # (useStraightLine 0) legs, which still run straight as the drone stops at
+    # every waypoint, and in waylines.wpml a focus before each photo.
+    template_config = _mission_config_xml(drone, spec, f'{lat0:.6f},{lon0:.6f},0.000000',
+                                          avoid_limit_areas=False)
+    waylines_config = _mission_config_xml(drone, spec, avoid_limit_areas=False)
     p = cam.payload_position_index
     groups = _waypoint_action_groups(cam, spec)
+    wayline_groups = _waypoint_action_groups(cam, spec, focus=True)
 
     def point(i):
         height = spec.heights[i] if spec.heights is not None else None
@@ -198,13 +204,12 @@ def _write_waypoint_mission(drone, spec, filepath, ts_ms):
         for i, (lon, lat) in enumerate(pts))
     wayline_marks = '\n'.join(
         _placemark(i, lon, lat, spec.altitude_m, spec.speed_ms,
-                   ('\n' + groups[i]) if groups[i] else '', *point(i))
+                   ('\n' + wayline_groups[i]) if wayline_groups[i] else '', *point(i))
         for i, (lon, lat) in enumerate(pts))
     pitch_mode = 'usePointSetting' if spec.gimbal_pitches is not None else 'manual'
     template = f'''<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2" xmlns:wpml="{_NS}">
   <Document>
-    <wpml:author>{esc(spec.mission_name)}</wpml:author>
     <wpml:createTime>{ts_ms}</wpml:createTime>
     <wpml:updateTime>{ts_ms}</wpml:updateTime>
 {template_config}
@@ -214,6 +219,7 @@ def _write_waypoint_mission(drone, spec, filepath, ts_ms):
       <wpml:waylineCoordinateSysParam>
         <wpml:coordinateMode>WGS84</wpml:coordinateMode>
         <wpml:heightMode>relativeToStartPoint</wpml:heightMode>
+        <wpml:positioningType>GPS</wpml:positioningType>
       </wpml:waylineCoordinateSysParam>
       <wpml:autoFlightSpeed>{_decimal(spec.speed_ms)}</wpml:autoFlightSpeed>
       <wpml:globalHeight>{spec.altitude_m:.0f}</wpml:globalHeight>
@@ -226,7 +232,7 @@ def _write_waypoint_mission(drone, spec, filepath, ts_ms):
         <wpml:waypointHeadingPoiIndex>0</wpml:waypointHeadingPoiIndex>
       </wpml:globalWaypointHeadingParam>
       <wpml:globalWaypointTurnMode>toPointAndStopWithDiscontinuityCurvature</wpml:globalWaypointTurnMode>
-      <wpml:globalUseStraightLine>1</wpml:globalUseStraightLine>
+      <wpml:globalUseStraightLine>0</wpml:globalUseStraightLine>
 {template_marks}
       <wpml:payloadParam>
         <wpml:payloadPositionIndex>{p}</wpml:payloadPositionIndex>
@@ -247,7 +253,7 @@ def _write_waypoint_mission(drone, spec, filepath, ts_ms):
       <wpml:distance>0</wpml:distance>
       <wpml:duration>0</wpml:duration>
       <wpml:autoFlightSpeed>{_decimal(spec.speed_ms)}</wpml:autoFlightSpeed>
-{_start_action_group(cam, spec.gimbal_pitch)}
+      <wpml:realTimeFollowSurfaceByFov>0</wpml:realTimeFollowSurfaceByFov>
 {wayline_marks}
     </Folder>
   </Document>
@@ -259,57 +265,71 @@ def _write_waypoint_mission(drone, spec, filepath, ts_ms):
     ])
 
 
-def _waypoint_action_groups(cam, spec):
+def _waypoint_action_groups(cam, spec, focus=False):
     """One action-group block per waypoint ('' for none). Engine-planned
-    flights (spec.actions) keep their exact actions; otherwise the first
-    waypoint turns the camera to the mission pitch and every waypoint takes a
-    photo."""
+    flights (spec.actions) keep their exact actions; otherwise every waypoint
+    takes a photo. The first waypoint always turns the camera to the mission
+    pitch first (there is no start action group). With `focus`, each photo
+    follows Pilot 2's centre-area focus, as Pilot 2 writes waylines.wpml."""
     n = len(spec.waypoints)
     if spec.actions is None:
-        return [_take_photo_group(i, cam, spec.gimbal_pitch if i == 0 else None)
-                for i in range(n)]
-    planned = {i: [] for i in range(n)}
-    for action in spec.actions:
-        index = action.get('waypoint_index') if isinstance(action, dict) else None
-        if type(index) is not int or index not in planned:
-            raise ValueError('Planned action does not match the flight waypoints.')
-        planned[index].append(action)
-    return [_planned_group(i, cam, planned[i], spec.gimbal_pitch) if planned[i] else ''
+        planned = {i: [{'type': 'take_photo'}] for i in range(n)}
+    else:
+        planned = {i: [] for i in range(n)}
+        for action in spec.actions:
+            index = action.get('waypoint_index') if isinstance(action, dict) else None
+            if type(index) is not int or index not in planned:
+                raise ValueError('Planned action does not match the flight waypoints.')
+            planned[index].append(action)
+    if not any(action.get('type') == 'rotate_camera' for action in planned[0]):
+        planned[0].insert(0, {'type': 'rotate_camera', 'pitch_deg': spec.gimbal_pitch})
+    return [_planned_group(i, cam, planned[i], spec.gimbal_pitch, focus) if planned[i] else ''
             for i in range(n)]
 
 
-def _planned_group(index, cam, actions, gimbal_pitch):
-    """The engine's actions at one waypoint, run in order when it is reached."""
+def _planned_group(index, cam, actions, gimbal_pitch, focus=False):
+    """The actions at one waypoint, run in order when it is reached."""
     p = cam.payload_position_index
     blocks = []
-    for action_id, action in enumerate(actions):
+    for action in actions:
         kind = action.get('type')
+        action_id = len(blocks)
         if kind == 'rotate_camera':
-            blocks.append(_gimbal_rotate_action(action_id, action.get('pitch_deg', gimbal_pitch), p))
+            blocks.append(_gimbal_rotate_action(action_id, action.get('pitch_deg', gimbal_pitch), p,
+                                                waypoint=True))
         elif kind == 'hover':
             blocks.append(f'''          <wpml:action>
             <wpml:actionId>{action_id}</wpml:actionId>
             <wpml:actionActuatorFunc>hover</wpml:actionActuatorFunc>
             <wpml:actionActuatorFuncParam>
-              <wpml:hoverTime>{float(action['duration_s']):.1f}</wpml:hoverTime>
+              <wpml:hoverTime>{_decimal(action['duration_s'], 1)}</wpml:hoverTime>
             </wpml:actionActuatorFuncParam>
           </wpml:action>''')
         elif kind == 'take_photo':
-            blocks.append(_take_photo_action(action_id, cam))
+            if focus:
+                blocks.append(_focus_action(action_id, p))
+            blocks.append(_take_photo_action(len(blocks), cam))
         else:
             raise ValueError('Unsupported planned action: %s.' % kind)
     return _action_group(index, '\n'.join(blocks))
 
 
-def _take_photo_group(index, cam, gimbal_pitch=None):
-    """The action group on one waypoint: (at the first, turn the camera to the
-    mission pitch, then) take a photo when the waypoint is reached."""
-    p = cam.payload_position_index
-    actions = []
-    if gimbal_pitch is not None:
-        actions.append(_gimbal_rotate_action(len(actions), gimbal_pitch, p))
-    actions.append(_take_photo_action(len(actions), cam))
-    return _action_group(index, '\n'.join(actions))
+def _focus_action(action_id, p):
+    """Pilot 2's focus before a waypoint photo: the centre half of the frame."""
+    return f'''          <wpml:action>
+            <wpml:actionId>{action_id}</wpml:actionId>
+            <wpml:actionActuatorFunc>focus</wpml:actionActuatorFunc>
+            <wpml:actionActuatorFuncParam>
+              <wpml:focusX>0.25</wpml:focusX>
+              <wpml:focusY>0.25</wpml:focusY>
+              <wpml:focusRegionWidth>0.5</wpml:focusRegionWidth>
+              <wpml:focusRegionHeight>0.5</wpml:focusRegionHeight>
+              <wpml:isPointFocus>0</wpml:isPointFocus>
+              <wpml:isInfiniteFocus>0</wpml:isInfiniteFocus>
+              <wpml:payloadPositionIndex>{p}</wpml:payloadPositionIndex>
+              <wpml:isCalibrationFocus>0</wpml:isCalibrationFocus>
+            </wpml:actionActuatorFuncParam>
+          </wpml:action>'''
 
 
 def _take_photo_action(action_id, cam):
@@ -342,12 +362,18 @@ def _action_group(index, body):
 def _heading_param(heading, indent):
     """waypointHeadingParam: follow the wayline, or turn smoothly to a fixed
     heading at this waypoint (an orbit faces its centre)."""
-    mode, angle = ('followWayline', '0') if heading is None \
-        else ('smoothTransition', f'{float(heading):.1f}')
     pad = ' ' * indent
+    if heading is None:     # as Pilot 2 writes it
+        return f'''{pad}<wpml:waypointHeadingParam>
+{pad}  <wpml:waypointHeadingMode>followWayline</wpml:waypointHeadingMode>
+{pad}  <wpml:waypointHeadingAngle>0</wpml:waypointHeadingAngle>
+{pad}  <wpml:waypointPoiPoint>0.000000,0.000000,0.000000</wpml:waypointPoiPoint>
+{pad}  <wpml:waypointHeadingAngleEnable>0</wpml:waypointHeadingAngleEnable>
+{pad}  <wpml:waypointHeadingPoiIndex>0</wpml:waypointHeadingPoiIndex>
+{pad}</wpml:waypointHeadingParam>'''
     return f'''{pad}<wpml:waypointHeadingParam>
-{pad}  <wpml:waypointHeadingMode>{mode}</wpml:waypointHeadingMode>
-{pad}  <wpml:waypointHeadingAngle>{angle}</wpml:waypointHeadingAngle>
+{pad}  <wpml:waypointHeadingMode>smoothTransition</wpml:waypointHeadingMode>
+{pad}  <wpml:waypointHeadingAngle>{float(heading):.1f}</wpml:waypointHeadingAngle>
 {pad}  <wpml:waypointPoiPoint>0.000000,0.000000,0.000000</wpml:waypointPoiPoint>
 {pad}  <wpml:waypointHeadingAngleEnable>1</wpml:waypointHeadingAngleEnable>
 {pad}  <wpml:waypointHeadingPathMode>followBadArc</wpml:waypointHeadingPathMode>
@@ -375,10 +401,9 @@ def _template_waypoint(idx, lon, lat, alt, speed, action_group,
         <wpml:height>{h}</wpml:height>
         <wpml:useGlobalHeight>{1 if height is None else 0}</wpml:useGlobalHeight>
         <wpml:useGlobalSpeed>1</wpml:useGlobalSpeed>
-        <wpml:waypointSpeed>{_decimal(speed)}</wpml:waypointSpeed>
 {heading_xml}
         <wpml:useGlobalTurnParam>1</wpml:useGlobalTurnParam>
-        <wpml:useStraightLine>1</wpml:useStraightLine>{pitch_xml}
+        <wpml:useStraightLine>0</wpml:useStraightLine>{pitch_xml}
 {action_group}
         <wpml:isRisky>0</wpml:isRisky>
       </Placemark>'''
@@ -386,7 +411,7 @@ def _template_waypoint(idx, lon, lat, alt, speed, action_group,
 
 # ── Shared blocks ──────────────────────────────────────────────────────────
 
-def _mission_config_xml(drone, spec, take_off_ref=None):
+def _mission_config_xml(drone, spec, take_off_ref=None, avoid_limit_areas=True):
     cam = _sel_cam(drone, spec)
     finish_action = _FINISH_ACTION.get(spec.finish_action, 'goHome')
     exit_on_rc_lost, rc_lost_action = _RC_LOST_ACTION.get(
@@ -406,7 +431,7 @@ def _mission_config_xml(drone, spec, take_off_ref=None):
         <wpml:droneEnumValue>{drone.drone_enum}</wpml:droneEnumValue>
         <wpml:droneSubEnumValue>{drone.drone_sub_enum}</wpml:droneSubEnumValue>
       </wpml:droneInfo>
-      <wpml:waylineAvoidLimitAreaMode>1</wpml:waylineAvoidLimitAreaMode>
+      <wpml:waylineAvoidLimitAreaMode>{1 if avoid_limit_areas else 0}</wpml:waylineAvoidLimitAreaMode>
       <wpml:payloadInfo>
         <wpml:payloadEnumValue>{cam.payload_enum}</wpml:payloadEnumValue>
         <wpml:payloadSubEnumValue>{cam.payload_sub_enum}</wpml:payloadSubEnumValue>
@@ -629,13 +654,16 @@ def _start_action_group(cam, gimbal_pitch):
       </wpml:startActionGroup>'''
 
 
-def _gimbal_rotate_action(action_id, pitch, p):
-    """A gimbalRotate action block, as used inside the photo groups."""
+def _gimbal_rotate_action(action_id, pitch, p, waypoint=False):
+    """A gimbalRotate action block, as used inside the photo groups. In a
+    waypoint mission it has no yaw base and a rotate time of 0, as Pilot 2
+    writes it."""
+    yaw_base = ('' if waypoint else
+                '\n              <wpml:gimbalHeadingYawBase>aircraft</wpml:gimbalHeadingYawBase>')
     return f'''          <wpml:action>
             <wpml:actionId>{action_id}</wpml:actionId>
             <wpml:actionActuatorFunc>gimbalRotate</wpml:actionActuatorFunc>
-            <wpml:actionActuatorFuncParam>
-              <wpml:gimbalHeadingYawBase>aircraft</wpml:gimbalHeadingYawBase>
+            <wpml:actionActuatorFuncParam>{yaw_base}
               <wpml:gimbalRotateMode>absoluteAngle</wpml:gimbalRotateMode>
               <wpml:gimbalPitchRotateEnable>1</wpml:gimbalPitchRotateEnable>
               <wpml:gimbalPitchRotateAngle>{_num(pitch)}</wpml:gimbalPitchRotateAngle>
@@ -644,7 +672,7 @@ def _gimbal_rotate_action(action_id, pitch, p):
               <wpml:gimbalYawRotateEnable>0</wpml:gimbalYawRotateEnable>
               <wpml:gimbalYawRotateAngle>0</wpml:gimbalYawRotateAngle>
               <wpml:gimbalRotateTimeEnable>0</wpml:gimbalRotateTimeEnable>
-              <wpml:gimbalRotateTime>10</wpml:gimbalRotateTime>
+              <wpml:gimbalRotateTime>{0 if waypoint else 10}</wpml:gimbalRotateTime>
               <wpml:payloadPositionIndex>{p}</wpml:payloadPositionIndex>
             </wpml:actionActuatorFuncParam>
           </wpml:action>'''
@@ -912,7 +940,7 @@ def _placemark(idx, lon, lat, alt, speed, action_groups_xml,
           <wpml:waypointTurnMode>toPointAndStopWithDiscontinuityCurvature</wpml:waypointTurnMode>
           <wpml:waypointTurnDampingDist>0</wpml:waypointTurnDampingDist>
         </wpml:waypointTurnParam>
-        <wpml:useStraightLine>1</wpml:useStraightLine>{action_groups_xml}
+        <wpml:useStraightLine>0</wpml:useStraightLine>{action_groups_xml}
         <wpml:waypointGimbalHeadingParam>
           <wpml:waypointGimbalPitchAngle>{0 if pitch is None else _num(pitch)}</wpml:waypointGimbalPitchAngle>
           <wpml:waypointGimbalYawAngle>0</wpml:waypointGimbalYawAngle>

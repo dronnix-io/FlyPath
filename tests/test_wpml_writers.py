@@ -514,6 +514,30 @@ def test_waypoint_mode_still_stops_at_every_point():
     assert 'coordinateTurn' not in wl
 
 
+def test_waypoint_mode_is_written_as_pilot2_saves_it():
+    """An RC Plus 2 import and save (2026-12-01) rewrote FlyPath's waypoint
+    mission this way; writing it so means Pilot 2 flies what FlyPath sent."""
+    tpl, wl = _ent_files(enterprise_mode='waypoint', capture_mode='full')
+    assert 'startActionGroup' not in wl
+    assert set(_tags(tpl + wl, 'useStraightLine')) == {'0'}
+    assert _tags(tpl, 'globalUseStraightLine') == ['0']
+    assert set(_tags(tpl + wl, 'waylineAvoidLimitAreaMode')) == {'0'}
+    assert _tags(tpl, 'positioningType') == ['GPS']
+    funcs = _tags(wl, 'actionActuatorFunc')
+    photos = funcs.count('takePhoto')
+    assert photos and funcs.count('focus') == photos
+    assert all(funcs[i - 1] == 'focus' for i, f in enumerate(funcs) if f == 'takePhoto')
+    # Without a start action group the first waypoint turns the camera.
+    assert funcs[0] == 'gimbalRotate'
+    assert 'focus' not in _tags(tpl, 'actionActuatorFunc')
+
+
+def test_system_mode_keeps_its_start_actions():
+    tpl, wl = _ent_files()
+    assert 'startActionGroup' in wl
+    assert set(_tags(tpl + wl, 'waylineAvoidLimitAreaMode')) == {'1'}
+
+
 def test_consumer_ignores_enterprise_fields():
     # A consumer drone with enterprise fields set still emits the waypoint format.
     drone = registry.get('DJI Mini 4 Pro')

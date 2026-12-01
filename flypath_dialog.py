@@ -114,6 +114,7 @@ from .grid_planner import (
 )
 from .flypath_engine.route import split_by_waypoint_count, split_waypoints
 from .flypath_engine.statistics import mission_statistics
+from .flypath_engine.enterprise.timing import WAYPOINT_ACCELERATION_M_S2, waypoint_leg_seconds
 from .corridor_planner import generate_corridor_route
 from .corridor_geometry import compute_pass_offsets
 from .takeoff_zone import gsd_variance_pct
@@ -4196,7 +4197,24 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             blocked = self.directionSpin.blockSignals(True)
             self.directionSpin.setValue(value)
             self.directionSpin.blockSignals(blocked)
+        self._note_waypoint_speed()
         return flights
+
+    def _note_waypoint_speed(self):
+        """Enterprise Waypoint mode stops at every photo. Between close photos
+        the drone brakes before it reaches a high set speed, so say when the
+        speed cannot shorten the flight."""
+        if not (self._is_enterprise() and self._mission_type() == 'full'):
+            return
+        spacing = self._shot_spacing_m
+        if not spacing or spacing <= 0:
+            return
+        reach = math.sqrt(WAYPOINT_ACCELERATION_M_S2 * spacing)
+        if self.speedSpin.value() > reach + 0.5:
+            self._set_info(
+                f'The drone stops at every photo, about {spacing:.0f} m apart, so it '
+                f'reaches only about {reach:.0f} m/s between them. A higher speed '
+                'will not shorten this flight.')
 
     def _saved_corridor_terrain_flights(self, request, result):
         """Use saved engine elevations to prepare takeoff-relative export heights."""
@@ -4414,6 +4432,14 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             waypoint_count=len(waypoints),
             stop_seconds=_HALT_S,
         )
+        if full and self._is_enterprise():
+            # DJI Pilot 2 flies it as a waypoint mission and times each leg
+            # and stop; the first waypoint hovers 3 s.
+            seconds = 3.0 + math.fsum(
+                waypoint_leg_seconds(measure_route(waypoints[i:i + 2]), speed)
+                for i in range(len(waypoints) - 1))
+            stats = dict(stats, flight_seconds=seconds,
+                         battery_count=math.ceil(seconds / (d.battery_safe_min * 60)))
         n_photos = stats["photo_count"]
         batteries = stats["battery_count"]
         self._live_statistics = stats
