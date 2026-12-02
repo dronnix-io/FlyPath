@@ -175,6 +175,50 @@ def test_oblique_sync_provenance_keeps_passes_and_rejects_changed_settings(patte
         validate_mission(changed)
 
 
+def test_oblique_combined_passes_round_trip_through_the_website():
+    from FlyPath.flypath_sync import validate_mission, FlypathSyncError
+
+    controls = dict(
+        survey_area=AREA, drone_profile_id='matrice4e', altitude_m=80, speed_m_s=8,
+        side_overlap_ratio=.7, margin_m=0, automatic_direction=False, direction_deg=70,
+        capture_mode='full', front_overlap_ratio=.7, turn_style='curved',
+        finish_action='Return to Home', split_enabled=True, requested_flights=1,
+        max_waypoints_per_flight=500, gimbal_pitch_deg=-45, include_nadir=True, pattern='fast')
+    planned = planning_adapter.build_oblique_request(combine_passes=True, **controls)
+    assert planned['split']['combine_passes'] is True
+    off = planning_adapter.build_oblique_request(**controls)
+    assert 'combine_passes' not in off['split']
+    result = planning_adapter.plan(planned)
+    rows = result['route']['waypoints']
+    # One flight flies more than one pass.
+    assert any(rows[f['route_start_waypoint_index']]['pass_index']
+               != rows[f['route_end_waypoint_index']]['pass_index'] for f in result['flights'])
+    mission = {
+        'drone_model': 'matrice4e',
+        'polygon': [[p['latitude_deg'], p['longitude_deg']] for p in AREA['exterior']],
+        'settings': {
+            'mapping_style': 'oblique', 'capture_mode': 'full', 'altitude': 80,
+            'speed': 8, 'side_overlap': 70, 'front_overlap': 70, 'margin': 0,
+            'flight_path': 'curved', 'finish_action': 'goHome', 'terrain_follow': False,
+            'cross_hatch': False, 'reverse_route': False, 'split_enabled': True,
+            'split_count': 1, 'split_max_wp': 500, 'auto_direction': False, 'direction': 70,
+            'oblique_pattern': 'fast', 'oblique_pitch': -45, 'oblique_nadir': True,
+            'oblique_combine_passes': True,
+        },
+        'planning_request': planned, 'planning_result': result,
+    }
+    validate_mission(mission)
+    assert planning_adapter.validate_mission_provenance(mission)[0]
+    changed = deepcopy(mission)
+    del changed['settings']['oblique_combine_passes']
+    with pytest.raises(ValueError):
+        planning_adapter.validate_mission_provenance(changed)
+    changed = deepcopy(mission)
+    changed['settings']['oblique_combine_passes'] = 'yes'
+    with pytest.raises(FlypathSyncError):
+        validate_mission(changed)
+
+
 def test_reverse_route_reverses_engine_waypoints():
     normal = planning_adapter.plan(request())
     reversed_result = planning_adapter.plan(request(reverse_route=True))

@@ -233,7 +233,8 @@ def validate_mission(mission):
                 if key not in ('finish_action', 'rc_lost_action') or settings[key] is not None:
                     raise ValueError()
         for key in ('cross_hatch', 'terrain_follow', 'split_enabled',
-                    'auto_direction', 'reverse_route', 'oblique_nadir', 'panorama_nadir'):
+                    'auto_direction', 'reverse_route', 'oblique_nadir', 'panorama_nadir',
+                    'oblique_combine_passes'):
             if key in settings and type(settings[key]) is not bool:
                 raise ValueError()
         for key in ('altitude', 'speed', 'side_overlap', 'front_overlap', 'margin',
@@ -272,6 +273,8 @@ def validate_mission(mission):
                     or not 20 <= settings.get('panorama_overlap', 30) <= 70
                     or not 0 <= settings.get('panorama_spacing', 0) <= 5000):
                 raise ValueError()
+        if 'oblique_combine_passes' in settings and settings.get('mapping_style') != 'oblique':
+            raise ValueError()
         if settings.get('mapping_style') == 'oblique':
             if (settings.get('oblique_pattern') not in ('fast', 'full')
                     or type(settings.get('oblique_nadir')) is not bool

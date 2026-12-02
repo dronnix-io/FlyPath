@@ -440,6 +440,9 @@ class WebsiteSyncLifecycleMixin:
                             oblique_pitch=self.obliquePitchSpin.value(),
                             oblique_nadir=self.obliqueNadirCheck.isChecked(),
                             cross_hatch=False)
+            if self.obliqueCombineCheck.isChecked():
+                # Sent only when on, so other oblique missions stay as before.
+                settings['oblique_combine_passes'] = True
         if self._mission_type() == 'full' and not orbit and kind != 'panorama':
             # Semi-automatic front overlap is derived from speed and interval,
             # not a setting the pilot chose, so it is not sent as one.
@@ -667,6 +670,7 @@ class WebsiteSyncLifecycleMixin:
             'orbitRadiusSpin', 'orbitTiltSpin', 'drawCircleBtn', 'editCircleBtn',
             'removeCircleBtn', 'orbitRingCombo', 'addRingBtn', 'removeRingBtn',
             'obliqueFastRadio', 'obliqueFullRadio', 'obliquePitchSpin', 'obliqueNadirCheck',
+            'obliqueCombineCheck',
             'lowAltitudeCheck',
             'placePointBtn', 'removePointBtn', 'undoPointBtn', 'panoramaOverlapSpin',
             'panoramaNadirCheck', 'panoramaPointsRadio', 'panoramaAreaRadio',
@@ -881,6 +885,7 @@ class WebsiteSyncLifecycleMixin:
             (self.obliqueFastRadio if settings['oblique_pattern'] == 'fast'
              else self.obliqueFullRadio).setChecked(True)
             self.obliqueNadirCheck.setChecked(settings['oblique_nadir'])
+            self.obliqueCombineCheck.setChecked(settings.get('oblique_combine_passes') is True)
         if orbit:
             self._reset_orbit_rings()
         # The website mission's name becomes the Mission Name, so exports and

@@ -217,7 +217,8 @@ def build_orbit_request(*, centre, drone_profile_id, clockwise, speed_m_s, captu
     }
 
 
-def build_oblique_request(*, gimbal_pitch_deg, include_nadir, pattern='fast', **controls):
+def build_oblique_request(*, gimbal_pitch_deg, include_nadir, pattern='fast', combine_passes=False,
+                          **controls):
     """Translate the oblique controls into one engine request.
 
     The survey, overlap, direction, capture, path and split controls are the 2D
@@ -225,7 +226,9 @@ def build_oblique_request(*, gimbal_pitch_deg, include_nadir, pattern='fast', **
     'full' flies four oblique passes, one facing each side; 'fast' flies two
     crossing grids facing along their lines. The nadir pass comes first when
     included. Reverse route flies each pass from its other end. Cross-hatch
-    and per-flight locations do not apply."""
+    and per-flight locations do not apply. Each pass flies as its own
+    flights unless `combine_passes`, when flights carry whole passes as long
+    as a battery and the waypoint limit last (sent only when on)."""
     request = build_request(**controls)
     request.pop('cross_hatch')
     locations = request.get('locations')
@@ -234,6 +237,8 @@ def build_oblique_request(*, gimbal_pitch_deg, include_nadir, pattern='fast', **
     request.update(operation='plan_oblique', mapping_style='oblique',
                    gimbal_pitch_deg=gimbal_pitch_deg, include_nadir=bool(include_nadir),
                    pattern=pattern)
+    if combine_passes:
+        request['split']['combine_passes'] = True
     return request
 
 
@@ -730,10 +735,12 @@ def validate_mission_provenance(mission):
             raise ValueError('The saved overlap request does not match the mission settings.')
         split = request.get('split')
         enabled = settings.get('split_enabled', False)
+        combine = oblique and settings.get('oblique_combine_passes', False)
         if (not isinstance(split, dict) or split.get('enabled') is not enabled
                 or split.get('max_waypoints_per_flight') != split_max_wp
                 or (enabled and split.get('requested_flights') != settings.get('split_count', 1))
-                or (not enabled and split.get('requested_flights') != 1)):
+                or (not enabled and split.get('requested_flights') != 1)
+                or split.get('combine_passes', False) is not combine):
             raise ValueError('The saved split request does not match the mission settings.')
         direction = request.get('direction')
         automatic = bool(settings.get('auto_direction'))

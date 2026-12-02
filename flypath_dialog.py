@@ -1842,6 +1842,18 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             'two per flight line. Lower it for shorter, more manageable missions.')
         form.addRow('Max Waypoints', self.maxWaypointsSpin)
 
+        # Oblique only: passes share a mission (split only at the battery and
+        # Max Waypoints limits) instead of each pass flying on its own.
+        self.obliqueCombineCheck = QCheckBox('Combine passes')
+        self.obliqueCombineCheck.setChecked(False)
+        self._tip(self.obliqueCombineCheck,
+            'Off: every pass (nadir, each side or each grid) is its own mission, '
+            'so each mission is one part of the oblique capture. On: the passes '
+            'fly together in one mission, split only where a battery or Max '
+            'Waypoints runs out; the camera turns at the start of each pass.')
+        form.addRow(self.obliqueCombineCheck)
+        self._set_row_visible(form, self.obliqueCombineCheck, False)
+
         # Corridor only: place mission breaks on centre-line vertices. Combines
         # with Min Flights (an automatic split by line) and the Max Waypoints cap.
         self.setBreaksBtn = QPushButton('Set Mission Breaks')
@@ -2757,6 +2769,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self.bufferSpin.valueChanged.connect(self._on_param_changed)
         self.obliquePitchSpin.valueChanged.connect(self._on_param_changed)
         self.obliqueNadirCheck.toggled.connect(self._on_param_changed)
+        self.obliqueCombineCheck.toggled.connect(self._on_param_changed)
         self.obliqueFastRadio.toggled.connect(self._on_param_changed)
         self.setBreaksBtn.toggled.connect(self._on_set_breaks_toggled)
         self.crossHatchCheck.toggled.connect(self._on_param_changed)
@@ -3022,6 +3035,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._set_row_visible(self._organizer_form, self.splitCheck, splitting)
         self._set_row_visible(self._organizer_form, self.splitSpin, splitting)
         self._set_row_visible(self._organizer_form, self.maxWaypointsSpin, not ent_system)
+        self._set_row_visible(self._organizer_form, self.obliqueCombineCheck,
+                              not ent_system and kind == 'oblique')
         # DJI Pilot 2 flies a System route as one mission and has no splitting
         # for it, so the whole Mission Splitting card goes; Waypoint keeps it.
         self._splitCard.setVisible(not ent_system)
@@ -4045,6 +4060,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 gimbal_pitch_deg=self.obliquePitchSpin.value(),
                 include_nadir=self.obliqueNadirCheck.isChecked(),
                 pattern='fast' if self.obliqueFastRadio.isChecked() else 'full',
+                combine_passes=self.obliqueCombineCheck.isChecked(),
                 **self._grid_controls(drone))
         return planning_adapter.build_request(**self._grid_controls(drone))
 
