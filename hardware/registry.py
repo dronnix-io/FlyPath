@@ -129,6 +129,17 @@ def names():
     return [name for name, d in _DRONES.items() if d.available]
 
 
+# Enterprise drones released in this plugin version. The others are listed
+# as Coming soon and cannot be chosen; their profiles stay in the engine.
+RELEASED_ENTERPRISE = ('DJI Matrice 4E',)
+
+
+def coming_soon(name):
+    """True for an offered enterprise drone not released in this version."""
+    return (name in _DRONES and _DRONES[name].category == 'enterprise'
+            and name not in RELEASED_ENTERPRISE)
+
+
 def has(name):
     """True if a drone by this name is registered (available or not)."""
     return name in _DRONES

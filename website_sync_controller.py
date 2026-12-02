@@ -817,6 +817,10 @@ class WebsiteSyncLifecycleMixin:
             raise FlypathSyncError(
                 'This mission is planned for a drone this plugin does not '
                 'offer, so its settings would not carry over.')
+        if registry.coming_soon(drone_name):
+            raise FlypathSyncError(
+                '%s support is coming in a later FlyPath version, so this mission '
+                'cannot be opened yet.' % drone_name)
         if style in ('orbit', 'oblique', 'panorama') and registry.get(drone_name).category != 'consumer':
             raise FlypathSyncError('Orbit, oblique and panorama missions need a DJI Fly drone.')
 

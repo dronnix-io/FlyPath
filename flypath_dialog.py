@@ -2907,15 +2907,24 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
     def _fill_drone_combo(self):
         """List the drones of the chosen platform, keeping the current one when
-        it belongs to it."""
+        it belongs to it. Unreleased enterprise drones follow, marked Coming
+        soon, and cannot be chosen."""
         enterprise = self.platformEnterpriseRadio.isChecked()
         category = 'enterprise' if enterprise else 'consumer'
         names = [name for name in registry.names()
                  if registry.get(name).category == category]
+        soon = [name for name in names if registry.coming_soon(name)]
+        names = [name for name in names if name not in soon]
         previous = self.droneModelCombo.currentText()
         blocked = self.droneModelCombo.blockSignals(True)
         self.droneModelCombo.clear()
         self.droneModelCombo.addItems(names)
+        model = self.droneModelCombo.model()
+        for name in soon:
+            self.droneModelCombo.addItem('%s - (Coming soon)' % name)
+            item = model.item(self.droneModelCombo.count() - 1)
+            item.setEnabled(False)
+            item.setToolTip('%s support is coming in a later FlyPath version.' % name)
         default = 'DJI Matrice 4E' if enterprise else 'DJI Mini 4 Pro'
         self.droneModelCombo.setCurrentText(previous if previous in names else
                                             default if default in names else
