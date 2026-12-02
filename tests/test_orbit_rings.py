@@ -193,8 +193,9 @@ def _test_orbits_split_into_flights_and_export_one_kmz_each():
         planner.droneModelCombo.setCurrentText('DJI Mini 4 Pro')
         planner.maxWaypointsSpin.setValue(70)
         planner.missionTypeCombo.setCurrentText('Orbit (3D Model)')
-        # Orbits get their own waypoint limit, with splitting on as in mapping.
-        assert planner.maxWaypointsSpin.value() == 200
+        # Orbits keep the waypoint limit, with splitting on as in mapping.
+        assert planner.maxWaypointsSpin.value() == 70
+        planner.maxWaypointsSpin.setValue(200)
         assert planner.splitCheck.isVisibleTo(planner) and planner.splitCheck.isChecked()
         planner.captureFullRadio.setChecked(True)
         planner.orbitRadiusSpin.setValue(30)
@@ -279,9 +280,9 @@ def _test_orbits_split_into_flights_and_export_one_kmz_each():
         assert errors[0]['code'] == 'splitting_required_waypoint_limit'
         assert 'more than the limit of 60' in errors[0]['message']
 
-        # Leaving orbits brings back the mapping waypoint limit.
+        # Leaving orbits keeps the waypoint limit.
         planner.missionTypeCombo.setCurrentText('2D Mapping')
-        assert planner.maxWaypointsSpin.value() == 70
+        assert planner.maxWaypointsSpin.value() == 60
     finally:
         planner.close()
         canvas.close()

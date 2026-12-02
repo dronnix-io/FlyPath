@@ -36,7 +36,6 @@ except ImportError:  # standalone tests import modules as top-level packages
 
 ORBIT_LABEL = 'Orbit (3D Model)'
 DEFAULT_ORBIT_OVERLAP = 90      # % between neighbouring photos around the ring
-DEFAULT_ORBIT_MAX_WAYPOINTS = 200   # dense rings need more than the mapping default
 # Engine checks that a split would fix: the orbit is then planned split.
 _SPLIT_FIXES = {'waypoint_limit_exceeded', 'battery_time_exceeded',
                 'splitting_required_waypoint_limit', 'splitting_required_battery_limit'}
@@ -265,7 +264,6 @@ class OrbitMixin:
         self._orbit_tool = None
         self._orbit_prev_tool = None
         self._orbit_saved_overlap = None    # mapping side overlap, restored on leaving
-        self._orbit_saved_max_waypoints = None  # mapping waypoint limit, restored on leaving
         self._mapping_reverse_tip = None    # Reverse route tooltip outside orbits
 
     # ── Building the controls ─────────────────────────────────────────────
@@ -460,14 +458,6 @@ class OrbitMixin:
             self.sideOverlapSpin.setValue(self._orbit_saved_overlap)
             self._orbit_saved_overlap = None
         self.sideOverlapSpin.blockSignals(blocked)
-        blocked = self.maxWaypointsSpin.blockSignals(True)
-        if orbit and self._orbit_saved_max_waypoints is None:
-            self._orbit_saved_max_waypoints = self.maxWaypointsSpin.value()
-            self.maxWaypointsSpin.setValue(DEFAULT_ORBIT_MAX_WAYPOINTS)
-        elif not orbit and self._orbit_saved_max_waypoints is not None:
-            self.maxWaypointsSpin.setValue(self._orbit_saved_max_waypoints)
-            self._orbit_saved_max_waypoints = None
-        self.maxWaypointsSpin.blockSignals(blocked)
         if not orbit:
             self._clear_orbit_centre()
 

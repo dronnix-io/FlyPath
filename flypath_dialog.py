@@ -400,11 +400,11 @@ _BATTERY_RESERVE = 0.30
 
 # Full-automatic capture stops at every photo waypoint: each leg is timed by
 # the engine's stop rule (speed up, brake, stop; see _full_auto_seconds).
-# Default waypoints per mission, set whenever the platform changes: DJI Fly
-# (consumer) caps a mission near 200, DJI Pilot 2 (enterprise) at 2,000.
-# User adjustable.
+# Default waypoints per mission, the same for every mission type and set
+# whenever the platform changes: DJI Fly (consumer) caps a mission near 200,
+# DJI Pilot 2 (enterprise) at 2,000. User adjustable.
 _DEFAULT_MAX_WAYPOINTS = 100
-_DEFAULT_MAX_WAYPOINTS_ENTERPRISE = 1000
+_DEFAULT_MAX_WAYPOINTS_ENTERPRISE = 500
 # Most waypoints one mission may take: DJI Fly about 200, DJI Pilot 2
 # (enterprise drones) 2,000 (the engine's limits).
 _MAX_WAYPOINTS_CONSUMER = 200

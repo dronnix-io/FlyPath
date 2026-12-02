@@ -41,7 +41,6 @@ except ImportError:  # standalone tests import modules as top-level packages
 
 PANORAMA_LABEL = 'Panorama'
 DEFAULT_PANORAMA_OVERLAP = 30   # % between neighbouring photos, as DJI's own panoramas
-DEFAULT_PANORAMA_MAX_WAYPOINTS = 200   # whole panoramas per flight, as many as fit
 PANORAMA_MIN_ALTITUDE_M = 10.0
 NO_POINT_TEXT = '— no panorama point —'
 PLACE_TEXT = 'Place Points on Map'
@@ -151,7 +150,6 @@ class PanoramaMixin:
         self._panorama_layer_id = None
         self._panorama_tool = None
         self._panorama_prev_tool = None
-        self._panorama_saved_max_waypoints = None   # mapping limit, restored on leaving
 
     # ── Building the controls ─────────────────────────────────────────────
 
@@ -313,14 +311,6 @@ class PanoramaMixin:
             for button in (self.showTakeoffZoneBtn, self.showContoursBtn):
                 if button.isCheckable() and button.isChecked():
                     button.setChecked(False)
-        blocked = self.maxWaypointsSpin.blockSignals(True)
-        if panorama and self._panorama_saved_max_waypoints is None:
-            self._panorama_saved_max_waypoints = self.maxWaypointsSpin.value()
-            self.maxWaypointsSpin.setValue(DEFAULT_PANORAMA_MAX_WAYPOINTS)
-        elif not panorama and self._panorama_saved_max_waypoints is not None:
-            self.maxWaypointsSpin.setValue(self._panorama_saved_max_waypoints)
-            self._panorama_saved_max_waypoints = None
-        self.maxWaypointsSpin.blockSignals(blocked)
         if not panorama:
             self._clear_panorama_points()
 
