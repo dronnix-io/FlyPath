@@ -114,7 +114,7 @@ from .grid_planner import (
 )
 from .flypath_engine.route import split_by_waypoint_count, split_waypoints
 from .flypath_engine.statistics import mission_statistics
-from .flypath_engine.flight_accounting import WAYPOINT_ACCELERATION_M_S2, waypoint_leg_seconds
+from .flypath_engine.flight_accounting import WAYPOINT_ACCELERATION_M_S2, waypoint_point_seconds
 from .corridor_planner import generate_corridor_route
 from .corridor_geometry import compute_pass_offsets
 from .takeoff_zone import gsd_variance_pct
@@ -179,9 +179,9 @@ def _waypoint_sources(originals, points):
 def _full_auto_seconds(missions, speed, interval):
     """Full-auto flight time of (lon, lat) missions: the start hover (3 s)
     plus each leg by the engine's stop rule, never less than the camera's
-    shot interval."""
+    shot interval nor the engine's minimum per photo point."""
     return math.fsum(
-        3.0 + math.fsum(max(waypoint_leg_seconds(measure_route(points[i:i + 2]), speed), interval)
+        3.0 + math.fsum(waypoint_point_seconds(measure_route(points[i:i + 2]), speed, interval)
                         for i in range(len(points) - 1))
         for points in missions if points)
 
@@ -4592,7 +4592,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         est_dist = passes * length_m
         if full:
             spacing = self._full_auto_spacing() or 1e9
-            per_leg = max(waypoint_leg_seconds(spacing, speed), d.camera.min_shoot_interval_s)
+            per_leg = waypoint_point_seconds(spacing, speed, d.camera.min_shoot_interval_s)
             est_min = (est_dist / spacing) * per_leg / 60.0 if speed > 0 else 0.0
         else:
             est_min = est_dist / (speed * 60.0) if speed > 0 else 0.0
