@@ -99,8 +99,6 @@ Choose one of two **Patterns**:
 - By default every pass flies as its own flights. The RC part picker names each one, for example **Nadir**, **Grid** or **Facing NE**.
 - Tick **Combine passes** under Mission Splitting to fly the passes together instead: a flight then carries whole passes until a battery or **Max Waypoints** runs out, and the camera turns at the start of each pass.
 
-![Oblique Mapping with Combine passes off (one flight per pass) and on (passes sharing flights)](docs/images/oblique_combine_passes.png)
-
 ### Corridor Mapping
 
 Parallel passes along a centre line, for roads, pipelines, rivers and power lines. Draw or pick a line instead of a polygon, and set the **Buffer** (how far to map on each side).
@@ -234,18 +232,12 @@ Under Mission Setup, set **Platform** to **Enterprise** and pick the drone. Next
 
 FlyPath plans the route with Pilot 2's own rules, so the preview, flight time, distance, photos and lines match what Pilot 2 shows after import.
 
-![A System 2D Mapping route for the Matrice 4E, with the Mission Stats card](docs/images/enterprise_system_2d.png)
-
 - **Smart Oblique** flies one grid with the camera turning between five views, as Pilot 2 does. **Corridor Mapping** flies passes on both sides of the centre line, the Buffer wide on each side.
 - **Photo Mode** sets how Pilot 2 triggers the camera: **Timed interval** or **Distance interval**. Pilot 2 sets the spacing from the front overlap.
 - **Altitude Mode**: **ALT** keeps the altitude above the takeoff point (a flat route). **AGL** is terrain follow: FlyPath adds points along every leg where the ground moves more than the Terrain Tolerance, sets each one the altitude above the ground, and packs the terrain (DSM) in the mission, so Pilot 2 needs no download. Ground heights come from your DEM or the online elevation data and are written as WGS84 heights, as Pilot 2 expects.
 - **Reverse route** flies the same lines from the other end.
 - **Batteries** includes each battery's climb, the trip to the route and the trip home. Pilot 2 resumes the route after a battery swap. If one battery cannot reach part of the route from the planned takeoff point (a long corridor, for example), Batteries shows the minimum as **N+ (move takeoff)**: take off closer to where the route resumes for the later batteries.
 - One System route is one mission, so splitting and Max Waypoints do not apply.
-
-![Smart Oblique and a System corridor for the Matrice 4E](docs/images/enterprise_smart_oblique_corridor.png)
-
-![An AGL (terrain follow) System route, with the added terrain points on the map](docs/images/enterprise_agl_terrain.png)
 
 FlyPath refuses a System route it cannot make safe, with a message that says what to change:
 
@@ -265,9 +257,7 @@ Under **Export Mission**, set **Destination** to **Send to DJI RC Plus (Pilot 2)
 2. Click **Send to DJI RC Plus**. FlyPath copies the mission (or each part of a split one) to the controller's Download folder. A mission with the same name there is never overwritten.
 3. In DJI Pilot 2, open the flight route library, choose import, and pick the mission from Download.
 
-![The Export Mission area with Send to DJI RC Plus (Pilot 2) selected](docs/images/enterprise_send_rc_plus.png)
-
-![The imported FlyPath mission in DJI Pilot 2 on the RC Plus 2](docs/images/enterprise_pilot2_import.png)
+![An orbit mission planned in QGIS with FlyPath beside the same mission imported in DJI Pilot 2: 81 waypoints and 81 photos in both, flight times 7 seconds apart](docs/images/enterprise_qgis_and_pilot2.png)
 
 **Save to computer** works too: copy the KMZ to the controller yourself and import it in Pilot 2.
 
