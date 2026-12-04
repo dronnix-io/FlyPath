@@ -4081,8 +4081,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
     def _enterprise_area_request(self, drone):
         """An enterprise System 2D route, planned by the engine's DJI Pilot 2
         rules so the stats match what Pilot 2 shows. It carries the polygon's
-        outer ring, the same one written to the KMZ."""
-        exterior = survey_geometry.polygon_vertices(
+        outer ring, the same one written to the KMZ; an area with holes or
+        several parts is refused, as Pilot 2 cannot leave anything out."""
+        exterior = survey_geometry.single_polygon_vertices(
             self._survey_polygon, self._survey_polygon_crs)
         if not exterior:
             raise ValueError('Define a survey area first.')
