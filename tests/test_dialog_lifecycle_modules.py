@@ -84,6 +84,9 @@ def test_shared_planning_dispatch_and_failure_without_qgis():
                and node.name in ('_planning_request_from_ui', '_plan_shared',
                                  '_uses_shared_planning', '_export_settings',
                                  '_point_terrain_flights')]
+    helpers = [node for node in ast.parse((ROOT / 'flypath_dialog.py').read_text(encoding='utf-8')).body
+               if isinstance(node, ast.FunctionDef) and node.name == '_launch_too_far']
+    methods = helpers + methods
     adapter = SimpleNamespace(plan=Mock(), PlanningError=ValueError)
     warnings = SimpleNamespace(warning=Mock())
     namespace = {'planning_adapter': adapter, 'QMessageBox': warnings,
