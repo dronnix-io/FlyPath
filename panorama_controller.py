@@ -32,18 +32,15 @@ from .map_tools import FLYPATH_TOOL_NAME, is_flypath_tool, previous_tool
 
 try:
     from . import form_rows, planning_adapter, preview_layers, survey_geometry
-    from .hardware import registry
 except ImportError:  # standalone tests import modules as top-level packages
     import form_rows
     import planning_adapter
     import preview_layers
     import survey_geometry
-    from hardware import registry
 
 
 PANORAMA_LABEL = 'Panorama'
 DEFAULT_PANORAMA_OVERLAP = 30   # % between neighbouring photos, as DJI's own panoramas
-DEFAULT_PANORAMA_MAX_WAYPOINTS = 200   # whole panoramas per flight, as many as fit
 PANORAMA_MIN_ALTITUDE_M = 10.0
 NO_POINT_TEXT = '— no panorama point —'
 PLACE_TEXT = 'Place Points on Map'
@@ -153,7 +150,6 @@ class PanoramaMixin:
         self._panorama_layer_id = None
         self._panorama_tool = None
         self._panorama_prev_tool = None
-        self._panorama_saved_max_waypoints = None   # mapping limit, restored on leaving
 
     # ── Building the controls ─────────────────────────────────────────────
 
@@ -315,14 +311,6 @@ class PanoramaMixin:
             for button in (self.showTakeoffZoneBtn, self.showContoursBtn):
                 if button.isCheckable() and button.isChecked():
                     button.setChecked(False)
-        blocked = self.maxWaypointsSpin.blockSignals(True)
-        if panorama and self._panorama_saved_max_waypoints is None:
-            self._panorama_saved_max_waypoints = self.maxWaypointsSpin.value()
-            self.maxWaypointsSpin.setValue(DEFAULT_PANORAMA_MAX_WAYPOINTS)
-        elif not panorama and self._panorama_saved_max_waypoints is not None:
-            self.maxWaypointsSpin.setValue(self._panorama_saved_max_waypoints)
-            self._panorama_saved_max_waypoints = None
-        self.maxWaypointsSpin.blockSignals(blocked)
         if not panorama:
             self._clear_panorama_points()
 
@@ -544,10 +532,11 @@ class PanoramaMixin:
     # ── Planning ──────────────────────────────────────────────────────────
 
     def _panorama_request_from_ui(self, points=None):
-        drone = registry.get(self.droneModelCombo.currentText())
-        if drone.category != 'consumer' or not drone.website_code:
-            raise ValueError('Panorama missions need a DJI Fly drone; %s is not supported.'
-                             % drone.name)
+        # An enterprise drone flies the panorama as a DJI Pilot 2 waypoint
+        # mission, planned with its chosen sensor.
+        drone = self._selected_drone()
+        if not drone.profile_code():
+            raise ValueError('%s has no shared engine profile.' % drone.name)
         if self._panorama_area() and points is None:
             area = {'survey_area': survey_geometry.planning_area(
                         self._survey_polygon, self._survey_polygon_crs),
@@ -556,7 +545,7 @@ class PanoramaMixin:
             area = {'points': self._panorama_points if points is None else points}
         return planning_adapter.build_panorama_request(
             **area,
-            drone_profile_id=drone.website_code,
+            drone_profile_id=drone.profile_code(),
             altitude_m=self.altitudeSpin.value(),
             speed_m_s=self.speedSpin.value(),
             overlap_ratio=self.panoramaOverlapSpin.value() / 100.0,

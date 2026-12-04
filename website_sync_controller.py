@@ -213,7 +213,11 @@ class WebsiteSyncLifecycleMixin:
             return
         link = self._current_website_link()
         updating = bool(link and not save_as_new)
-        name = link['name'] if link else 'QGIS ' + datetime.datetime.now().strftime('%Y-%m-%d %H:%M')
+        # The Mission Name is the website name: an Update renames the linked
+        # mission when it was renamed here, and a new mission starts from it.
+        typed = self.missionNameEdit.text().strip()
+        name = (typed or (link['name'] if link else
+                          'QGIS ' + datetime.datetime.now().strftime('%Y-%m-%d %H:%M')))
         parent = getattr(self, '_mission_library', None) or self
         try:
             base_url = flypath_sync.load_base_url()
@@ -228,8 +232,8 @@ class WebsiteSyncLifecycleMixin:
             if library is None:
                 return
             details = new_mission_details(
-                parent, name + ' copy' if link else name, library['projects'],
-                project_id=(link or {}).get('project_id'))
+                parent, name + ' copy' if link and name == link['name'] else name,
+                library['projects'], project_id=(link or {}).get('project_id'))
             if details is None:
                 return
             name, project_id = details
@@ -253,6 +257,8 @@ class WebsiteSyncLifecycleMixin:
         if not result:
             return
         self._remember_website_mission(result)
+        # Keep the Mission Name as saved (the Save dialog may have changed it).
+        self.missionNameEdit.setText(result.get('name') or name)
         url = flypath_sync.mission_url(result.get('id'), base_url)
         reply = QMessageBox.question(
             parent, 'Saved to FlyPath',
@@ -434,10 +440,21 @@ class WebsiteSyncLifecycleMixin:
                             oblique_pitch=self.obliquePitchSpin.value(),
                             oblique_nadir=self.obliqueNadirCheck.isChecked(),
                             cross_hatch=False)
+            if self.obliqueCombineCheck.isChecked():
+                # Sent only when on, so other oblique missions stay as before.
+                settings['oblique_combine_passes'] = True
         if self._mission_type() == 'full' and not orbit and kind != 'panorama':
             # Semi-automatic front overlap is derived from speed and interval,
             # not a setting the pilot chose, so it is not sent as one.
             settings['front_overlap'] = self.frontOverlapSpin.value()
+        if self._is_enterprise():
+            settings['enterprise_mode'] = self._enterprise_mode()
+            if self._enterprise_system():
+                # DJI Pilot 2 lays out the route: its altitude and photo modes
+                # and front overlap are the pilot's settings.
+                settings.update(altitude_mode=self._altitude_mode(),
+                                shoot_type=self._photo_mode(),
+                                front_overlap=self.frontOverlapSpin.value())
         if self.terrainFollowCheck.isChecked() and kind != 'panorama':
             settings['terrain_tolerance'] = round(self.terrainToleranceSpin.value(), 1)
         return settings
@@ -661,6 +678,7 @@ class WebsiteSyncLifecycleMixin:
             'orbitRadiusSpin', 'orbitTiltSpin', 'drawCircleBtn', 'editCircleBtn',
             'removeCircleBtn', 'orbitRingCombo', 'addRingBtn', 'removeRingBtn',
             'obliqueFastRadio', 'obliqueFullRadio', 'obliquePitchSpin', 'obliqueNadirCheck',
+            'obliqueCombineCheck',
             'lowAltitudeCheck',
             'placePointBtn', 'removePointBtn', 'undoPointBtn', 'panoramaOverlapSpin',
             'panoramaNadirCheck', 'panoramaPointsRadio', 'panoramaAreaRadio',
@@ -807,6 +825,10 @@ class WebsiteSyncLifecycleMixin:
             raise FlypathSyncError(
                 'This mission is planned for a drone this plugin does not '
                 'offer, so its settings would not carry over.')
+        if registry.coming_soon(drone_name):
+            raise FlypathSyncError(
+                '%s support is coming in a later FlyPath version, so this mission '
+                'cannot be opened yet.' % drone_name)
         if style in ('orbit', 'oblique', 'panorama') and registry.get(drone_name).category != 'consumer':
             raise FlypathSyncError('Orbit, oblique and panorama missions need a DJI Fly drone.')
 
@@ -875,9 +897,21 @@ class WebsiteSyncLifecycleMixin:
             (self.obliqueFastRadio if settings['oblique_pattern'] == 'fast'
              else self.obliqueFullRadio).setChecked(True)
             self.obliqueNadirCheck.setChecked(settings['oblique_nadir'])
+            self.obliqueCombineCheck.setChecked(settings.get('oblique_combine_passes') is True)
         if orbit:
             self._reset_orbit_rings()
-        self.droneModelCombo.setCurrentText(drone_name)
+        # The website mission's name becomes the Mission Name, so exports and
+        # the next Update use the same name.
+        self.missionNameEdit.setText(mission.get('name') or '')
+        self._select_drone(drone_name)          # switches the platform if needed
+        if self._is_enterprise():
+            system = settings.get('enterprise_mode', 'waypoint') == 'system'
+            (self.entSystemRadio if system else self.entWaypointRadio).setChecked(True)
+            for combo, value in ((self.altitudeModeCombo, settings.get('altitude_mode', 'alt')),
+                                 (self.photoModeCombo, settings.get('shoot_type', 'time'))):
+                index = combo.findData(value)
+                if index >= 0:
+                    combo.setCurrentIndex(index)
         (self.captureFullRadio if capture == 'full'
          else self.captureSemiRadio).setChecked(True)
         if settings.get('flight_path', 'curved') in ('curved', 'straight'):

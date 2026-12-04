@@ -84,6 +84,9 @@ def test_shared_planning_dispatch_and_failure_without_qgis():
                and node.name in ('_planning_request_from_ui', '_plan_shared',
                                  '_uses_shared_planning', '_export_settings',
                                  '_point_terrain_flights')]
+    helpers = [node for node in ast.parse((ROOT / 'flypath_dialog.py').read_text(encoding='utf-8')).body
+               if isinstance(node, ast.FunctionDef) and node.name == '_launch_too_far']
+    methods = helpers + methods
     adapter = SimpleNamespace(plan=Mock(), PlanningError=ValueError)
     warnings = SimpleNamespace(warning=Mock())
     namespace = {'planning_adapter': adapter, 'QMessageBox': warnings,
@@ -108,6 +111,13 @@ def test_shared_planning_dispatch_and_failure_without_qgis():
     planner._mission_type = lambda: 'full'
     planner._path_curved = lambda: True
     planner._front_overlap_fraction = lambda: .7
+    planner._is_enterprise = lambda: False
+    planner._selected_drone = lambda: 'DJI Mini 4 Pro'
+    planner._sensor_name = lambda: None
+    planner._photo_mode = lambda: 'time'
+    planner._survey_line = None
+    for name in ('bufferSpin', 'crossHatchCheck'):
+        setattr(planner, name, widget)
     assert namespace['_uses_shared_planning'](planner)
     planner._planning.result = {'route': {'waypoints': [{'heading_deg': 180}]}}
     assert namespace['_export_settings'](planner).headings == (180,)

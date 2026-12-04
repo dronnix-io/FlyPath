@@ -4,22 +4,27 @@ import math
 import re
 
 from .flypath_engine.planning import (
-    DIRECTION_CONVENTION, PlanningError as _PlanningError, plan_2d,
+    DIRECTION_CONVENTION, PlanningError as _PlanningError, plan_2d, waypoint_limit_cap,
 )
 from .flypath_engine.precision import CANONICAL_CONTRACT_VERSION as CONTRACT_VERSION
 from .flypath_engine.oblique import plan_oblique
 from .flypath_engine.orbit import plan_orbit
 from .flypath_engine.panorama import AUTO_SPACING_PER_ALTITUDE, plan_panorama
 from .flypath_engine.corridor import plan_corridor, corridor_sample_points as _corridor_sample_points
-from .flypath_engine.profiles import PROFILE_VERSION
+from .flypath_engine.enterprise import (
+    DIRECTION_CONVENTION as DJI_DIRECTION_CONVENTION, plan_enterprise_area, plan_enterprise_oblique,
+    plan_enterprise_strip,
+)
+from .flypath_engine.profiles import PROFILE_VERSION, drone_profile
+from .flypath_engine.flight_accounting import REPLAY_ENGINE_VERSIONS
 from .terrain import heights_above_takeoff
 
 
 PlanningError = _PlanningError
 # Saved Fast oblique results use their original engine geometry during validation.
 SUPPORTED_ENGINE_VERSIONS = ('0.4.0', '1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.4.1', '2.0.0',
-                             '2.1.0', '2.2.0', '2.3.0')
-CONTRACT_2_ENGINE_VERSIONS = ('2.0.0', '2.1.0', '2.2.0', '2.3.0')   # the releases that plan contract 2
+                             '2.1.0', '2.2.0', '2.3.0', '2.4.0')
+CONTRACT_2_ENGINE_VERSIONS = ('2.0.0', '2.1.0', '2.2.0', '2.3.0', '2.4.0')   # the releases that plan contract 2
 SUPPORTED_CONTRACT_VERSIONS = (1, CONTRACT_VERSION)
 ORBIT_MIN_ENGINE_VERSION = (1, 2, 0)   # the first engine release with plan_orbit
 ORBIT_RINGS_MIN_ENGINE_VERSION = (1, 3, 0)
@@ -89,6 +94,50 @@ def build_request(*, survey_area, drone_profile_id, altitude_m, speed_m_s,
     if locations is not None:
         request['locations'] = locations
     return request
+
+
+def dji_direction(direction_deg):
+    """FlyPath's direction (counter-clockwise from north) as the whole-degree
+    clockwise bearing DJI Pilot 2 uses for the same lines."""
+    return int(math.floor((-float(direction_deg)) % 360 + 0.5)) % 360
+
+
+def flypath_direction(dji_direction_deg):
+    """A DJI Pilot 2 bearing as FlyPath's counter-clockwise direction (0..179)."""
+    return float((-int(dji_direction_deg)) % 180)
+
+
+def build_enterprise_area_request(*, exterior, drone_profile_id, altitude_m, speed_m_s,
+                                  side_overlap_ratio, front_overlap_ratio, margin_m,
+                                  automatic_direction, direction_deg, shoot_type,
+                                  finish_action, reverse_route=False):
+    """An enterprise System 2D request for the engine's DJI Pilot 2 rules.
+
+    `exterior` is the survey polygon's outer ring as (lon, lat) pairs: a Pilot 2
+    area route carries one polygon without holes, the same one written to the
+    KMZ. `direction_deg` is FlyPath's direction; it is sent as Pilot 2's."""
+    direction = {'mode': 'automatic' if automatic_direction else 'manual',
+                 'convention': DJI_DIRECTION_CONVENTION}
+    if not automatic_direction:
+        direction['value_deg'] = dji_direction(direction_deg)
+    return {
+        'contract_version': CONTRACT_VERSION,
+        'operation': 'plan_enterprise_area',
+        'mapping_style': '2d',
+        'survey_area': {'exterior': [{'latitude_deg': lat, 'longitude_deg': lon}
+                                     for lon, lat in exterior]},
+        'drone_profile_id': drone_profile_id,
+        'profile_version': PROFILE_VERSION,
+        'altitude_m': altitude_m,
+        'speed_m_s': speed_m_s,
+        'side_overlap_ratio': side_overlap_ratio,
+        'margin_m': margin_m,
+        'direction': direction,
+        'capture': {'mode': 'dji_interval', 'shoot_type': shoot_type,
+                    'front_overlap_ratio': front_overlap_ratio},
+        'finish_action': FINISH_ACTIONS[finish_action],
+        'reverse_route': bool(reverse_route),
+    }
 
 
 def build_corridor_request(*, centre_line, width_m, break_indices,
@@ -168,7 +217,8 @@ def build_orbit_request(*, centre, drone_profile_id, clockwise, speed_m_s, captu
     }
 
 
-def build_oblique_request(*, gimbal_pitch_deg, include_nadir, pattern='fast', **controls):
+def build_oblique_request(*, gimbal_pitch_deg, include_nadir, pattern='fast', combine_passes=False,
+                          **controls):
     """Translate the oblique controls into one engine request.
 
     The survey, overlap, direction, capture, path and split controls are the 2D
@@ -176,7 +226,9 @@ def build_oblique_request(*, gimbal_pitch_deg, include_nadir, pattern='fast', **
     'full' flies four oblique passes, one facing each side; 'fast' flies two
     crossing grids facing along their lines. The nadir pass comes first when
     included. Reverse route flies each pass from its other end. Cross-hatch
-    and per-flight locations do not apply."""
+    and per-flight locations do not apply. Each pass flies as its own
+    flights unless `combine_passes`, when flights carry whole passes as long
+    as a battery and the waypoint limit last (sent only when on)."""
     request = build_request(**controls)
     request.pop('cross_hatch')
     locations = request.get('locations')
@@ -185,6 +237,8 @@ def build_oblique_request(*, gimbal_pitch_deg, include_nadir, pattern='fast', **
     request.update(operation='plan_oblique', mapping_style='oblique',
                    gimbal_pitch_deg=gimbal_pitch_deg, include_nadir=bool(include_nadir),
                    pattern=pattern)
+    if combine_passes:
+        request['split']['combine_passes'] = True
     return request
 
 
@@ -225,17 +279,57 @@ def build_panorama_request(*, drone_profile_id, altitude_m, speed_m_s, overlap_r
     }
 
 
+def build_enterprise_oblique_request(*, gimbal_pitch_deg, **area):
+    """An enterprise System Smart Oblique request: the System area request with
+    the oblique gimbal pitch (negative degrees)."""
+    request = build_enterprise_area_request(**area)
+    request['operation'] = 'plan_enterprise_oblique'
+    request['gimbal_pitch_deg'] = float(gimbal_pitch_deg)
+    return request
+
+
+def build_enterprise_strip_request(*, centre_line, drone_profile_id, altitude_m, speed_m_s,
+                                   side_overlap_ratio, front_overlap_ratio, extend_m,
+                                   shoot_type, finish_action):
+    """An enterprise System corridor request for the engine's DJI Pilot 2
+    linear-route rules. `centre_line` is (lon, lat) pairs; `extend_m` is the
+    corridor half-width, covered on each side of the line."""
+    return {
+        'contract_version': CONTRACT_VERSION,
+        'operation': 'plan_enterprise_strip',
+        'mapping_style': 'corridor',
+        'centre_line': [{'latitude_deg': lat, 'longitude_deg': lon} for lon, lat in centre_line],
+        'left_extend_m': extend_m,
+        'right_extend_m': extend_m,
+        'drone_profile_id': drone_profile_id,
+        'profile_version': PROFILE_VERSION,
+        'altitude_m': altitude_m,
+        'speed_m_s': speed_m_s,
+        'side_overlap_ratio': side_overlap_ratio,
+        'capture': {'mode': 'dji_interval', 'shoot_type': shoot_type,
+                    'front_overlap_ratio': front_overlap_ratio},
+        'finish_action': FINISH_ACTIONS[finish_action],
+    }
+
+
 def plan(request, *, engine_version=None):
-    """Run the bundled engine; consumers validate the returned result once."""
+    """Run the bundled engine; consumers validate the returned result once.
+    `engine_version` replays a saved result with that engine's rules."""
     if request.get('operation') == 'plan_orbit':
-        return plan_orbit(request)
+        return plan_orbit(request, engine_version=engine_version)
     if request.get('operation') == 'plan_panorama':
-        return plan_panorama(request)
+        return plan_panorama(request, engine_version=engine_version)
     if request.get('operation') == 'plan_oblique':
         return plan_oblique(request, engine_version=engine_version)
     if request.get('operation') == 'plan_corridor':
-        return plan_corridor(request)
-    return plan_2d(request)
+        return plan_corridor(request, engine_version=engine_version)
+    if request.get('operation') == 'plan_enterprise_area':
+        return plan_enterprise_area(request)
+    if request.get('operation') == 'plan_enterprise_strip':
+        return plan_enterprise_strip(request)
+    if request.get('operation') == 'plan_enterprise_oblique':
+        return plan_enterprise_oblique(request)
+    return plan_2d(request, engine_version=engine_version)
 
 
 def corridor_sample_points(request):
@@ -440,6 +534,15 @@ def consume_result(request, result, *, require_supported=True,
     return consumed
 
 
+def _waypoint_cap(profile_code):
+    """Most waypoints per flight for a drone: 2,000 for an enterprise drone
+    (DJI Pilot 2), else 200."""
+    try:
+        return waypoint_limit_cap(drone_profile(profile_code)[1])
+    except (KeyError, TypeError):
+        return 200
+
+
 def validate_mission_provenance(mission):
     """Validate a saved plan once and return its compatibility and flights."""
     result = mission.get('planning_result')
@@ -452,7 +555,7 @@ def validate_mission_provenance(mission):
     split_max_wp = settings.get('split_max_wp',
                                 split_request.get('max_waypoints_per_flight')
                                 if isinstance(split_request, dict) else None)
-    if type(split_max_wp) is not int or not 2 <= split_max_wp <= 200:
+    if type(split_max_wp) is not int or not 2 <= split_max_wp <= _waypoint_cap(mission.get('drone_model')):
         raise ValueError('The saved maximum waypoint count is invalid.')
     finish_action = settings.get('finish_action', 'goHome')
     oblique = settings.get('mapping_style') == 'oblique'
@@ -460,9 +563,14 @@ def validate_mission_provenance(mission):
     corridor = settings.get('mapping_style') == 'corridor'
     if not isinstance(request, dict):
         raise ValueError('The saved planning request is missing.')
-    if oblique and not _orbit_capable(result.get('engine_version'), OBLIQUE_MIN_ENGINE_VERSION):
+    system = (str(request.get('operation', '')).startswith('plan_enterprise_')
+              or settings.get('enterprise_mode') == 'system')
+    if oblique and not system and not _orbit_capable(result.get('engine_version'),
+                                                     OBLIQUE_MIN_ENGINE_VERSION):
         raise ValueError('This saved oblique engine version is not supported.')
-    if corridor:
+    if system:
+        _validate_system_request(mission, request, settings)
+    elif corridor:
         if not _orbit_capable(result.get('engine_version'), CORRIDOR_MIN_ENGINE_VERSION):
             raise ValueError('This saved corridor engine version is not supported.')
         expected = {
@@ -632,10 +740,12 @@ def validate_mission_provenance(mission):
             raise ValueError('The saved overlap request does not match the mission settings.')
         split = request.get('split')
         enabled = settings.get('split_enabled', False)
+        combine = oblique and settings.get('oblique_combine_passes', False)
         if (not isinstance(split, dict) or split.get('enabled') is not enabled
                 or split.get('max_waypoints_per_flight') != split_max_wp
                 or (enabled and split.get('requested_flights') != settings.get('split_count', 1))
-                or (not enabled and split.get('requested_flights') != 1)):
+                or (not enabled and split.get('requested_flights') != 1)
+                or split.get('combine_passes', False) is not combine):
             raise ValueError('The saved split request does not match the mission settings.')
         direction = request.get('direction')
         automatic = bool(settings.get('auto_direction'))
@@ -658,12 +768,76 @@ def validate_mission_provenance(mission):
     supported = (request.get('contract_version') in SUPPORTED_CONTRACT_VERSIONS
                  and result.get('contract_version') == request.get('contract_version')
                  and result.get('engine_version') in SUPPORTED_ENGINE_VERSIONS)
-    replay_version = result['engine_version'] if oblique else None
+    # Replay with the rules of the engine that saved it (2.4.0 changed the
+    # full-auto time and the oblique flights).
+    replay_version = (result['engine_version']
+                      if supported and result['engine_version'] in REPLAY_ENGINE_VERSIONS else None)
     if supported and not results_match(
             {**plan(request, engine_version=replay_version), 'engine_version': result['engine_version']}, result):
         kind = 'orbit' if settings.get('mapping_style') == 'orbit' else 'planning'
         raise ValueError('The saved %s result does not match its request.' % kind)
     return supported, flights
+
+
+ENTERPRISE_SYSTEM_OPERATIONS = {
+    '2d': 'plan_enterprise_area',
+    'corridor': 'plan_enterprise_strip',
+}
+
+
+def _validate_system_request(mission, request, settings):
+    """A saved DJI Pilot 2 System route (area or linear) against the mission
+    settings it was saved with. Its request has its own fields: no split,
+    turn style, cross-hatch or terrain follow."""
+    style = settings.get('mapping_style', '2d')
+    if style not in ENTERPRISE_SYSTEM_OPERATIONS:
+        raise ValueError('flypath.io stores DJI Pilot 2 System routes for 2D and corridor only.')
+    if settings.get('enterprise_mode') != 'system':
+        raise ValueError('The saved System route does not match the mission settings.')
+    expected = {
+        'operation': ENTERPRISE_SYSTEM_OPERATIONS[style],
+        'mapping_style': style,
+        'drone_profile_id': mission.get('drone_model'),
+        'altitude_m': settings.get('altitude'),
+        'speed_m_s': settings.get('speed'),
+        'side_overlap_ratio': _ratio(settings.get('side_overlap')),
+        'finish_action': WEBSITE_FINISH_ACTIONS.get(settings.get('finish_action', 'goHome')),
+        'capture': {'mode': 'dji_interval', 'shoot_type': settings.get('shoot_type', 'time'),
+                    'front_overlap_ratio': _ratio(settings.get('front_overlap'))},
+    }
+    geometry = mission.get('polygon') or []
+    if style == 'corridor':
+        half = settings.get('corridor_width')
+        half = half / 2.0 if type(half) in (int, float) else None
+        expected.update(left_extend_m=half, right_extend_m=half)
+        line = request.get('centre_line')
+        saved = ([[point.get('latitude_deg'), point.get('longitude_deg')] for point in line]
+                 if isinstance(line, list) and all(isinstance(point, dict) for point in line)
+                 else None)
+    else:
+        expected.update(margin_m=settings.get('margin', 0),
+                        reverse_route=bool(settings.get('reverse_route')))
+        area = request.get('survey_area')
+        exterior = area.get('exterior') if isinstance(area, dict) else None
+        saved = ([[point.get('latitude_deg'), point.get('longitude_deg')] for point in exterior]
+                 if isinstance(exterior, list) and all(isinstance(point, dict) for point in exterior)
+                 else None)
+        direction = request.get('direction')
+        automatic = bool(settings.get('auto_direction'))
+        value = settings.get('direction')
+        # The website keeps the direction below 180; the lines are the same
+        # both ways, so compare Pilot 2's bearing modulo 180.
+        if (not isinstance(direction, dict)
+                or direction.get('mode') != ('automatic' if automatic else 'manual')
+                or direction.get('convention') != DJI_DIRECTION_CONVENTION
+                or (not automatic and (type(value) not in (int, float)
+                                       or type(direction.get('value_deg')) is not int
+                                       or direction['value_deg'] % 180 != dji_direction(value) % 180))):
+            raise ValueError('The saved System direction does not match the mission settings.')
+    if any(request.get(key) != value for key, value in expected.items()):
+        raise ValueError('The saved System route does not match the mission settings.')
+    if saved != geometry:
+        raise ValueError('The saved System route does not match the mission geometry.')
 
 
 def results_match(first, second):

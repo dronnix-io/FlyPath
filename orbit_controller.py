@@ -36,7 +36,6 @@ except ImportError:  # standalone tests import modules as top-level packages
 
 ORBIT_LABEL = 'Orbit (3D Model)'
 DEFAULT_ORBIT_OVERLAP = 90      # % between neighbouring photos around the ring
-DEFAULT_ORBIT_MAX_WAYPOINTS = 200   # dense rings need more than the mapping default
 # Engine checks that a split would fix: the orbit is then planned split.
 _SPLIT_FIXES = {'waypoint_limit_exceeded', 'battery_time_exceeded',
                 'splitting_required_waypoint_limit', 'splitting_required_battery_limit'}
@@ -265,7 +264,6 @@ class OrbitMixin:
         self._orbit_tool = None
         self._orbit_prev_tool = None
         self._orbit_saved_overlap = None    # mapping side overlap, restored on leaving
-        self._orbit_saved_max_waypoints = None  # mapping waypoint limit, restored on leaving
         self._mapping_reverse_tip = None    # Reverse route tooltip outside orbits
 
     # ── Building the controls ─────────────────────────────────────────────
@@ -412,8 +410,8 @@ class OrbitMixin:
         self._pathRow.setVisible(not orbit)
 
         # Orbits split into flights and follow the terrain like mapping.
-        drone = self.droneModelCombo.currentText()
-        splitting = registry.has(drone) and registry.get(drone).category == 'consumer'
+        # Enterprise orbits fly as Pilot 2 waypoint missions, which split too.
+        splitting = registry.has(self.droneModelCombo.currentText())
         self._set_row_visible(self._organizer_form, self.splitCheck, splitting)
         self._set_row_visible(self._organizer_form, self.splitSpin, splitting)
         # Reverse route sets the orbit direction: clockwise, or reversed to
@@ -460,14 +458,6 @@ class OrbitMixin:
             self.sideOverlapSpin.setValue(self._orbit_saved_overlap)
             self._orbit_saved_overlap = None
         self.sideOverlapSpin.blockSignals(blocked)
-        blocked = self.maxWaypointsSpin.blockSignals(True)
-        if orbit and self._orbit_saved_max_waypoints is None:
-            self._orbit_saved_max_waypoints = self.maxWaypointsSpin.value()
-            self.maxWaypointsSpin.setValue(DEFAULT_ORBIT_MAX_WAYPOINTS)
-        elif not orbit and self._orbit_saved_max_waypoints is not None:
-            self.maxWaypointsSpin.setValue(self._orbit_saved_max_waypoints)
-            self._orbit_saved_max_waypoints = None
-        self.maxWaypointsSpin.blockSignals(blocked)
         if not orbit:
             self._clear_orbit_centre()
 
@@ -833,13 +823,14 @@ class OrbitMixin:
     # ── Planning ──────────────────────────────────────────────────────────
 
     def _orbit_request_from_ui(self):
-        drone = registry.get(self.droneModelCombo.currentText())
-        if drone.category != 'consumer' or not drone.website_code:
-            raise ValueError('Orbit missions need a DJI Fly drone; %s is not supported.'
-                             % drone.name)
+        # An enterprise drone flies the orbit as a DJI Pilot 2 waypoint mission,
+        # planned with its chosen sensor.
+        drone = self._selected_drone()
+        if not drone.profile_code():
+            raise ValueError('%s has no shared engine profile.' % drone.name)
         values = dict(
             centre=self._orbit_centre,
-            drone_profile_id=drone.website_code,
+            drone_profile_id=drone.profile_code(),
             rings=self._orbit_rings_from_ui(),
             clockwise=not self.reverseRouteCheck.isChecked(),
             speed_m_s=self.speedSpin.value(),

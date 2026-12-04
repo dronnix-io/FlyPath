@@ -295,6 +295,34 @@ def test_enterprise_mapping2d_structure():
     assert 'startTimeLapse' in wl
 
 
+# DJI WPML codes: (drone enum, drone sub enum, payload enum).
+NEW_ENTERPRISE_DRONES = {
+    'DJI Matrice 4D': (100, 0, 98), 'DJI Matrice 4TD': (100, 0, 99),
+    'DJI Mavic 3E': (77, 0, 66), 'DJI Mavic 3T': (77, 1, 67),
+    'DJI Matrice 3D': (91, 0, 80), 'DJI Matrice 3TD': (91, 1, 81),
+    'DJI Matrice 30': (67, 0, 52), 'DJI Matrice 30T': (67, 1, 53),
+}
+
+
+def test_new_enterprise_drones_write_their_dji_codes():
+    for name, (enum, sub, payload) in NEW_ENTERPRISE_DRONES.items():
+        drone = registry.get(name)
+        assert drone.category == 'enterprise' and name in registry.names()
+        for sensor in drone.available_sensors():
+            for mode in ('system', 'waypoint'):
+                path = _write(drone, _ent_spec(
+                    enterprise_mode=mode, sensor_name=sensor.name,
+                    capture_mode='full' if mode == 'waypoint' else 'semi'))
+                with zipfile.ZipFile(path) as z:
+                    tpl = z.read('wpmz/template.kml').decode('utf-8')
+                    wl = z.read('wpmz/waylines.wpml').decode('utf-8')
+                for text in (tpl, wl):
+                    assert f'<wpml:droneEnumValue>{enum}</wpml:droneEnumValue>' in text, (name, mode)
+                    assert f'<wpml:droneSubEnumValue>{sub}</wpml:droneSubEnumValue>' in text, (name, mode)
+                assert f'<wpml:payloadEnumValue>{payload}</wpml:payloadEnumValue>' in tpl, (name, mode)
+                assert sensor.image_format in tpl + wl, (name, sensor.name, mode)
+
+
 def test_enterprise_requires_polygon():
     drone = registry.get('DJI Matrice 4E')
     try:
@@ -302,6 +330,212 @@ def test_enterprise_requires_polygon():
         assert False, 'expected ValueError without a polygon'
     except ValueError:
         pass
+
+
+def _ent_files(drone_name='DJI Matrice 4E', **kw):
+    path = _write(registry.get(drone_name), _ent_spec(**kw))
+    with zipfile.ZipFile(path) as z:
+        return (z.read('wpmz/template.kml').decode('utf-8'),
+                z.read('wpmz/waylines.wpml').decode('utf-8'))
+
+
+def _tags(text, tag):
+    import re
+    return re.findall(rf'<wpml:{tag}>([^<]*)</wpml:{tag}>', text)
+
+
+def test_system_route_turns_without_stopping_like_pilot2():
+    """Native Pilot 2 routes stop only at the first and last point."""
+    _, wl = _ent_files()
+    stop = 'toPointAndStopWithDiscontinuityCurvature'
+    assert _tags(wl, 'waypointTurnMode') == [stop] + ['coordinateTurn'] * (len(WPS) - 2) + [stop]
+    assert _tags(wl, 'waypointTurnDampingDist') == ['0'] + ['10'] * (len(WPS) - 2) + ['0']
+    # Each point faces the next one; the last has no heading.
+    assert _tags(wl, 'waypointHeadingAngleEnable') == ['1'] * (len(WPS) - 1) + ['0']
+    # The last point stops the interval capture and unlocks the gimbal.
+    last = wl.rsplit('<Placemark>', 1)[1]
+    assert 'reachPoint' in last and 'stopTimeLapse' in last and 'gimbalAngleUnlock' in last
+
+
+def test_system_turn_damping_is_a_third_of_a_short_leg():
+    """Pilot 2 damps a coordinated turn by a third of the shorter neighbouring
+    leg, up to 10 m."""
+    short = [(-114.0, 51.0), (-114.0, 51.001), (-113.9997, 51.001), (-113.9997, 51.0)]   # ~21 m connector
+    _, wl = _ent_files(waypoints=short)
+    damping = [float(value) for value in _tags(wl, 'waypointTurnDampingDist')]
+    assert damping[0] == damping[-1] == 0
+    assert abs(damping[1] - 21.0 / 3) < 0.1 and damping[2] == damping[1]
+
+
+def test_system_distance_interval_shot_like_pilot2():
+    _, wl = _ent_files(shoot_type='distance')
+    assert 'multipleDistance' in wl and 'startContinuousShooting' in wl
+    assert 'startTimeLapse' not in wl and 'multipleTiming' not in wl
+    last = wl.rsplit('<Placemark>', 1)[1]
+    assert 'stopContinuousShooting' in last and 'gimbalAngleUnlock' in last
+
+
+def test_system_corridor_is_a_pilot2_linear_route():
+    """Pilot 2's own linear routes: direction 0 and no takeoff reference."""
+    tpl, wl = _ent_files(polygon=None, line=WPS[:2], buffer_m=50.0)
+    assert _tags(tpl, 'templateType') == ['mappingStrip']
+    assert _tags(tpl, 'direction') == ['0']
+    assert _tags(tpl, 'leftExtend') == _tags(tpl, 'rightExtend') == ['50']
+    assert 'takeOffRefPoint' not in tpl
+
+
+def test_system_corridor_agl_follows_the_terrain():
+    """A linear route in AGL: Pilot 2's surface follow, the packed DSM and
+    WGS84 heights, as for an area route."""
+    dsm = ('251126120000_FlyPathDSM.tif', b'II*\x00fake-tiff')
+    heights = [1190.0, 1195.0, 1201.0, 1188.0]
+    path = _write(registry.get('DJI Matrice 4E'),
+                  _ent_spec(polygon=None, line=WPS[:2], buffer_m=50.0,
+                            altitude_mode='agl', heights=heights, dsm=dsm))
+    with zipfile.ZipFile(path) as z:
+        tpl = z.read('wpmz/template.kml').decode('utf-8')
+        wl = z.read('wpmz/waylines.wpml').decode('utf-8')
+        assert z.read('wpmz/res/dsm/251126120000_FlyPathDSM.tif') == dsm[1]
+    assert _tags(tpl, 'templateType') == ['mappingStrip']
+    assert _tags(tpl, 'surfaceFollowModeEnable') == ['1']
+    assert _tags(tpl, 'dsmFile') == ['wpmz/res/dsm/251126120000_FlyPathDSM.tif']
+    assert _tags(wl, 'executeHeightMode') == ['WGS84']
+    assert _tags(wl, 'executeHeight') == ['1190', '1195', '1201', '1188']
+
+
+def test_system_smart_oblique_like_pilot2():
+    """Smart Oblique: the area route with its gimbal pitch; each piece cycles
+    its views at its own speed and each line end stops them."""
+    points = [
+        {'position': WPS[0], 'speed_m_s': 8.0, 'views': [], 'line_end': False},
+        {'position': WPS[1], 'speed_m_s': 5.9, 'views': [(-90, 0, 0.0), (-45, -45, 0.0)], 'line_end': False},
+        {'position': WPS[2], 'speed_m_s': 8.0, 'views': [], 'line_end': True},
+        {'position': WPS[3], 'speed_m_s': 8.0, 'views': [], 'line_end': False},
+    ]
+    route = {'direction_deg': 0, 'gimbal_pitch_deg': -60, 'oblique_points': points,
+             'distance_m': 300.0, 'duration_s': 60.0}
+    tpl, wl = _ent_files(dji_route=route)
+    assert _tags(tpl, 'smartObliqueEnable') == ['1']
+    assert _tags(tpl, 'smartObliqueGimbalPitch') == ['-60']
+    assert 'TimeLapse' not in wl and 'multipleTiming' not in wl
+    assert _tags(wl, 'waypointSpeed') == ['8', '5.9', '8', '8']
+    assert _tags(wl, 'smartObliqueEulerPitch') == ['-90', '-45']
+    assert _tags(wl, 'smartObliqueEulerYaw') == ['0', '-45']
+    third = wl.split('<Placemark>')[3]
+    assert 'stopSmartOblique' in third and 'gimbalAngleUnlock' in third
+    # The start points the camera straight down.
+    start = wl.split('<wpml:startActionGroup>')[1]
+    assert '<wpml:gimbalPitchRotateAngle>-90<' in start
+
+
+def test_system_direction_is_pilot2_clockwise_bearing():
+    """FlyPath's direction is counter-clockwise; Pilot 2 reads a clockwise
+    bearing, so the same lines need the mirrored value."""
+    for flypath, dji in ((0, 0), (30, 330), (90, 270), (107.4, 253), (359.9, 0)):
+        tpl, _ = _ent_files(direction_deg=flypath)
+        assert _tags(tpl, 'direction') == [str(dji)], flypath
+
+
+def test_system_route_writes_the_engine_pilot2_values():
+    route = {'direction_deg': 12, 'shoot_interval_s': 6.375907,
+             'distance_m': 1633.25, 'duration_s': 320.5}
+    tpl, wl = _ent_files(dji_route=route)
+    assert _tags(tpl, 'direction') == ['12']
+    assert _tags(wl, 'minShootInterval') == ['6.375907']
+    assert '6.375907' in _tags(wl, 'actionTriggerParam')
+    assert _tags(wl, 'distance') == ['1633.25'] and _tags(wl, 'duration') == ['320.5']
+
+
+def test_system_interval_keeps_full_precision():
+    """Pilot 2 writes the interval unrounded; rounding to 0.1 s shifts the overlap."""
+    drone = registry.get('DJI Matrice 4E')
+    _, wl = _ent_files()
+    expected = drone.camera.footprint_along(90.0) * (1 - 0.75) / 8.0
+    assert abs(float(_tags(wl, 'minShootInterval')[0]) - expected) < 1e-6
+
+
+def test_enterprise_speed_keeps_its_decimals():
+    """Pilot 2 takes fractional speeds; rounding sent 7.5 m/s as 8 and 0.1 as 0."""
+    for mode, capture in (('system', 'semi'), ('waypoint', 'full')):
+        for speed in (0.1, 7.5, 21.0):
+            tpl, wl = _ent_files(enterprise_mode=mode, capture_mode=capture, speed_ms=speed)
+            expected = {0.1: '0.1', 7.5: '7.5', 21.0: '21'}[speed]
+            assert set(_tags(tpl + wl, 'autoFlightSpeed')) == {expected}, (mode, speed)
+            assert set(_tags(wl, 'waypointSpeed')) == {expected}, (mode, speed)
+
+
+def test_system_agl_writes_pilot2_terrain_follow():
+    """AGL is Pilot 2's surface follow, written as in its own area routes."""
+    tpl, _ = _ent_files(altitude_mode='agl')
+    assert _tags(tpl, 'surfaceFollowModeEnable') == ['1']
+    assert _tags(tpl, 'isRealtimeSurfaceFollow') == ['0']
+    assert _tags(tpl, 'surfaceRelativeHeight') == ['90']
+    assert _tags(tpl, 'heightMode') == ['relativeToStartPoint']
+    tpl, _ = _ent_files()
+    assert 'surfaceFollowModeEnable' not in tpl
+
+
+def test_system_agl_route_carries_its_terrain_heights_and_dsm():
+    """FlyPath's AGL route: per-point WGS84 heights (DSM ground + altitude), as
+    Pilot 2 writes its own AGL routes, and the DSM packed in the KMZ where
+    Pilot 2 keeps its own, so Pilot 2 needs no download."""
+    heights = [1190.0, 1196.5, 1201.25, 1188.0]
+    dsm = ('251125120000_FlyPathDSM.tif', b'II*\x00fake-tiff')
+    path = _write(registry.get('DJI Matrice 4E'),
+                  _ent_spec(altitude_mode='agl', heights=heights, dsm=dsm))
+    with zipfile.ZipFile(path) as z:
+        tpl = z.read('wpmz/template.kml').decode('utf-8')
+        wl = z.read('wpmz/waylines.wpml').decode('utf-8')
+        packed = z.read('wpmz/res/dsm/251125120000_FlyPathDSM.tif')
+    assert packed == dsm[1]
+    assert _tags(tpl, 'dsmFile') == ['wpmz/res/dsm/251125120000_FlyPathDSM.tif']
+    assert _tags(tpl, 'surfaceFollowModeEnable') == ['1']
+    assert _tags(wl, 'executeHeight') == ['1190', '1196.5', '1201.25', '1188']
+    assert _tags(wl, 'executeHeightMode') == ['WGS84']
+    # The template keeps Pilot 2's own heightMode for an AGL route.
+    assert _tags(tpl, 'heightMode') == ['relativeToStartPoint']
+
+
+def test_system_alt_route_stays_relative_to_takeoff():
+    _, wl = _ent_files()
+    assert _tags(wl, 'executeHeightMode') == ['relativeToStartPoint']
+
+
+def test_system_heights_must_match_the_route():
+    try:
+        _write(registry.get('DJI Matrice 4E'), _ent_spec(altitude_mode='agl', heights=[90.0]))
+        assert False, 'expected ValueError'
+    except ValueError:
+        pass
+
+
+def test_waypoint_mode_still_stops_at_every_point():
+    _, wl = _ent_files(enterprise_mode='waypoint', capture_mode='full')
+    assert 'coordinateTurn' not in wl
+
+
+def test_waypoint_mode_is_written_as_pilot2_saves_it():
+    """An RC Plus 2 import and save (2026-12-01) rewrote FlyPath's waypoint
+    mission this way; writing it so means Pilot 2 flies what FlyPath sent."""
+    tpl, wl = _ent_files(enterprise_mode='waypoint', capture_mode='full')
+    assert 'startActionGroup' not in wl
+    assert set(_tags(tpl + wl, 'useStraightLine')) == {'0'}
+    assert _tags(tpl, 'globalUseStraightLine') == ['0']
+    assert set(_tags(tpl + wl, 'waylineAvoidLimitAreaMode')) == {'0'}
+    assert _tags(tpl, 'positioningType') == ['GPS']
+    funcs = _tags(wl, 'actionActuatorFunc')
+    photos = funcs.count('takePhoto')
+    assert photos and funcs.count('focus') == photos
+    assert all(funcs[i - 1] == 'focus' for i, f in enumerate(funcs) if f == 'takePhoto')
+    # Without a start action group the first waypoint turns the camera.
+    assert funcs[0] == 'gimbalRotate'
+    assert 'focus' not in _tags(tpl, 'actionActuatorFunc')
+
+
+def test_system_mode_keeps_its_start_actions():
+    tpl, wl = _ent_files()
+    assert 'startActionGroup' in wl
+    assert set(_tags(tpl + wl, 'waylineAvoidLimitAreaMode')) == {'1'}
 
 
 def test_consumer_ignores_enterprise_fields():

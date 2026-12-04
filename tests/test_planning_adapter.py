@@ -114,7 +114,7 @@ def test_sparse_corridor_provenance_preserves_saved_route(terrain):
 
 
 @pytest.mark.parametrize('pattern,nadir', [('fast', True), ('fast', False), ('full', True), ('full', False)])
-@pytest.mark.parametrize('engine_version', ['1.4.0', '1.4.1', '2.0.0', '2.1.0', '2.2.0'])
+@pytest.mark.parametrize('engine_version', ['1.4.0', '1.4.1', '2.0.0', '2.1.0', '2.2.0', '2.3.0'])
 def test_oblique_sync_provenance_keeps_passes_and_rejects_changed_settings(pattern, nadir, engine_version):
     from FlyPath.flypath_sync import validate_mission, FlypathSyncError
 
@@ -122,7 +122,7 @@ def test_oblique_sync_provenance_keeps_passes_and_rejects_changed_settings(patte
     planned.pop('cross_hatch')
     planned.update(operation='plan_oblique', mapping_style='oblique', pattern=pattern,
                    gimbal_pitch_deg=-45, include_nadir=nadir)
-    planned['contract_version'] = 2 if engine_version in ('2.0.0', '2.1.0', '2.2.0') else 1
+    planned['contract_version'] = 2 if engine_version in ('2.0.0', '2.1.0', '2.2.0', '2.3.0') else 1
     result = planning_adapter.plan(planned, engine_version=engine_version)
     mission = {
         'drone_model': 'mini3pro',
@@ -173,6 +173,119 @@ def test_oblique_sync_provenance_keeps_passes_and_rejects_changed_settings(patte
     changed.pop('planning_result')
     with pytest.raises(FlypathSyncError):
         validate_mission(changed)
+
+
+def test_oblique_combined_passes_round_trip_through_the_website():
+    from FlyPath.flypath_sync import validate_mission, FlypathSyncError
+
+    controls = dict(
+        survey_area=AREA, drone_profile_id='matrice4e', altitude_m=80, speed_m_s=8,
+        side_overlap_ratio=.7, margin_m=0, automatic_direction=False, direction_deg=70,
+        capture_mode='full', front_overlap_ratio=.7, turn_style='curved',
+        finish_action='Return to Home', split_enabled=True, requested_flights=1,
+        max_waypoints_per_flight=500, gimbal_pitch_deg=-45, include_nadir=True, pattern='fast')
+    planned = planning_adapter.build_oblique_request(combine_passes=True, **controls)
+    assert planned['split']['combine_passes'] is True
+    off = planning_adapter.build_oblique_request(**controls)
+    assert 'combine_passes' not in off['split']
+    result = planning_adapter.plan(planned)
+    rows = result['route']['waypoints']
+    # One flight flies more than one pass.
+    assert any(rows[f['route_start_waypoint_index']]['pass_index']
+               != rows[f['route_end_waypoint_index']]['pass_index'] for f in result['flights'])
+    mission = {
+        'drone_model': 'matrice4e',
+        'polygon': [[p['latitude_deg'], p['longitude_deg']] for p in AREA['exterior']],
+        'settings': {
+            'mapping_style': 'oblique', 'capture_mode': 'full', 'altitude': 80,
+            'speed': 8, 'side_overlap': 70, 'front_overlap': 70, 'margin': 0,
+            'flight_path': 'curved', 'finish_action': 'goHome', 'terrain_follow': False,
+            'cross_hatch': False, 'reverse_route': False, 'split_enabled': True,
+            'split_count': 1, 'split_max_wp': 500, 'auto_direction': False, 'direction': 70,
+            'oblique_pattern': 'fast', 'oblique_pitch': -45, 'oblique_nadir': True,
+            'oblique_combine_passes': True,
+        },
+        'planning_request': planned, 'planning_result': result,
+    }
+    validate_mission(mission)
+    assert planning_adapter.validate_mission_provenance(mission)[0]
+    changed = deepcopy(mission)
+    del changed['settings']['oblique_combine_passes']
+    with pytest.raises(ValueError):
+        planning_adapter.validate_mission_provenance(changed)
+    changed = deepcopy(mission)
+    changed['settings']['oblique_combine_passes'] = 'yes'
+    with pytest.raises(FlypathSyncError):
+        validate_mission(changed)
+
+
+def _system_mission(style):
+    """A DJI Pilot 2 System mission as the plugin sends it to flypath.io."""
+    exterior = [(p['longitude_deg'], p['latitude_deg']) for p in AREA['exterior']]
+    common = dict(drone_profile_id='matrice4e', altitude_m=80, speed_m_s=8,
+                  side_overlap_ratio=.7, front_overlap_ratio=.8, shoot_type='distance',
+                  finish_action='Return to Home')
+    settings = {
+        'mapping_style': style, 'capture_mode': 'semi', 'flight_path': 'curved',
+        'finish_action': 'goHome', 'rc_lost_action': 'goBack', 'altitude': 80, 'speed': 8,
+        'side_overlap': 70, 'front_overlap': 80, 'terrain_follow': False,
+        'takeoff_reference': 'per_flight', 'split_count': 1, 'split_enabled': False,
+        'auto_direction': False, 'reverse_route': True, 'split_max_wp': 500,
+        'launch_offset_m': 0, 'enterprise_mode': 'system', 'altitude_mode': 'agl',
+        'shoot_type': 'distance',
+    }
+    if style == 'corridor':
+        line = exterior[:3]
+        planned = planning_adapter.build_enterprise_strip_request(
+            centre_line=line, extend_m=40, **common)
+        settings.update(corridor_width=80.0, corridor_break_indices=[])
+        polygon = [[lat, lon] for lon, lat in line]
+    else:
+        # The pilot set 200 degrees; flypath.io keeps 20 (the same lines).
+        planned = planning_adapter.build_enterprise_area_request(
+            exterior=exterior, margin_m=5, automatic_direction=False, direction_deg=200,
+            reverse_route=True, **common)
+        settings.update(direction=20.0, margin=5.0, cross_hatch=False)
+        polygon = [[lat, lon] for lon, lat in exterior]
+    return {'drone_model': 'matrice4e', 'polygon': polygon, 'settings': settings,
+            'planning_request': planned, 'planning_result': planning_adapter.plan(planned)}
+
+
+@pytest.mark.parametrize('style', ['2d', 'corridor'])
+def test_system_route_round_trips_through_the_website(style):
+    # Reported: an unchanged System 2D plan failed the import check, which
+    # expected ordinary 2D fields.
+    from FlyPath.flypath_sync import validate_mission
+    mission = _system_mission(style)
+    validate_mission(mission)
+    supported, flights = planning_adapter.validate_mission_provenance(mission)
+    assert supported
+    assert flights[0]['waypoints'] == [
+        (row['position']['longitude_deg'], row['position']['latitude_deg'])
+        for row in mission['planning_result']['route']['waypoints']]
+
+
+@pytest.mark.parametrize('style, key, value', [
+    ('2d', 'altitude', 90), ('2d', 'shoot_type', 'time'), ('2d', 'direction', 30.0),
+    ('2d', 'reverse_route', False), ('2d', 'enterprise_mode', 'waypoint'),
+    ('corridor', 'corridor_width', 60.0), ('corridor', 'front_overlap', 70),
+])
+def test_system_route_must_match_its_saved_settings(style, key, value):
+    mission = _system_mission(style)
+    mission['settings'][key] = value
+    with pytest.raises(ValueError):
+        planning_adapter.validate_mission_provenance(mission)
+
+
+def test_system_settings_need_system_mode():
+    from FlyPath.flypath_sync import validate_mission, FlypathSyncError
+    mission = _system_mission('2d')
+    for changes in ({'enterprise_mode': 'waypoint'}, {'enterprise_mode': 'drone'},
+                    {'altitude_mode': 'terrain'}, {'mapping_style': 'orbit'}):
+        changed = deepcopy(mission)
+        changed['settings'].update(changes)
+        with pytest.raises(FlypathSyncError):
+            validate_mission(changed)
 
 
 def test_reverse_route_reverses_engine_waypoints():
@@ -231,7 +344,9 @@ def test_older_result_keeps_view_only_provenance():
         raise AssertionError('older engine results must remain view-only')
 
     for version in ('0.4.0', '1.0.0', '1.1.0', '1.2.0'):
-        result['engine_version'] = version
+        # A result saved by that engine (2.4.0 changed the full-auto time).
+        result = planning_adapter.plan(planned_request, engine_version=version)
+        mission['planning_result'] = result
         saved = deepcopy(mission)
         supported, _ = planning_adapter.validate_mission_provenance(mission)
         assert supported
@@ -476,6 +591,9 @@ def test_orbit_provenance_verifies_result_and_settings(contract_version):
         for version in ('1.2.0', '1.10.0', '1.1.0', '9.0.0', '1.2.x'):
             changed = deepcopy(saved)
             changed['planning_result']['engine_version'] = version
+            if version == '1.2.0' and contract_version == 1:
+                # A result saved by that engine (2.4.0 changed the full-auto time).
+                changed['planning_result'] = planning_adapter.plan(planned, engine_version=version)
             if contract_version == 1 and version in ('1.2.0', '1.10.0'):
                 supported, flights = planning_adapter.validate_mission_provenance(changed)
                 assert supported and flights[0]['headings']
@@ -669,7 +787,7 @@ def test_panorama_flight_carries_outward_headings_and_row_tilts():
     planned = panorama_request()
     assert planned['capture'] == {'mode': 'full_auto', 'overlap_ratio': .3}
     result = planning_adapter.plan(planned)
-    assert result['engine_version'] == '2.3.0' and result['contract_version'] == 2
+    assert result['engine_version'] == '2.4.0' and result['contract_version'] == 2
     [flight] = planning_adapter.consume_result(planned, result)
     assert len(flight['waypoints']) == len(flight['headings']) == len(flight['gimbal_pitches']) == 24
     assert flight['headings'][:3] == [0.0, 45.0, 90.0] and flight['heights'] is None
@@ -700,7 +818,7 @@ def test_engine_21_results_keep_their_saved_provenance(make_request):
 def test_mavic_3_pro_plans_and_exports_with_engine_23(make_request):
     planned = make_request(drone_profile_id='mavic3pro')
     result = planning_adapter.plan(planned)
-    assert result['engine_version'] == '2.3.0'
+    assert result['engine_version'] == '2.4.0'
     drone = registry.get(registry.name_for_website_code('mavic3pro'))
     for flight in planning_adapter.consume_result(planned, result):
         spec = MissionSpec(
@@ -716,3 +834,93 @@ def test_mavic_3_pro_plans_and_exports_with_engine_23(make_request):
                 wpml = archive.read('wpmz/waylines.wpml').decode('utf-8')
         assert f'<wpml:droneEnumValue>{drone.drone_enum}</wpml:droneEnumValue>' in wpml
         assert wpml.count('<Placemark>') == len(flight['waypoints'])
+
+
+def enterprise_area_request(**overrides):
+    values = dict(
+        exterior=[(point['longitude_deg'], point['latitude_deg']) for point in AREA['exterior']],
+        drone_profile_id='matrice4e', altitude_m=100, speed_m_s=5,
+        side_overlap_ratio=.7, front_overlap_ratio=.7, margin_m=0,
+        automatic_direction=False, direction_deg=30, shoot_type='time',
+        finish_action='Return to Home',
+    )
+    values.update(overrides)
+    return planning_adapter.build_enterprise_area_request(**values)
+
+
+@pytest.mark.parametrize('flypath, dji', [(0, 0), (30, 330), (90, 270), (179.6, 180), (359.9, 0)])
+def test_dji_direction_mirrors_flypath_direction(flypath, dji):
+    assert planning_adapter.dji_direction(flypath) == dji
+    # Back in FlyPath's convention the lines are the same (directions repeat every 180).
+    assert planning_adapter.flypath_direction(dji) == pytest.approx(round(flypath) % 180)
+
+
+def test_enterprise_system_area_plans_with_pilot2_rules():
+    planned = enterprise_area_request()
+    assert planned['direction']['value_deg'] == 330
+    result = planning_adapter.plan(planned)
+    assert result['operation'] == 'plan_enterprise_area'
+    assert result['dji_route']['direction_deg'] == 330
+    flights = planning_adapter.consume_result(planned, result)
+    assert len(flights) == 1
+    statistics = result['statistics']
+    # Pilot 2 counts photos over the whole timed route, at the front-overlap interval.
+    interval = result['capture']['shoot_interval_s']
+    assert statistics['photo_count'] == -(-statistics['known_estimated_seconds'] // interval)
+    # The along-track footprint Pilot 2 uses on its sphere (1.062653 x height),
+    # within a few parts per million of the camera's own.
+    drone = registry.get('DJI Matrice 4E')
+    assert interval == pytest.approx(1.062653 * 100 * .3 / 5)
+    assert interval == pytest.approx(drone.camera.footprint_along(100) * .3 / 5, rel=1e-5)
+
+
+def test_enterprise_system_corridor_plans_pilot2_linear_routes():
+    line = [(-114.0, 51.0), (-114.0, 51.004), (-113.995, 51.006)]
+    planned = planning_adapter.build_enterprise_strip_request(
+        centre_line=line, drone_profile_id='matrice4e', altitude_m=100, speed_m_s=5,
+        side_overlap_ratio=.7, front_overlap_ratio=.7, extend_m=50, shoot_type='time',
+        finish_action='Return to Home')
+    result = planning_adapter.plan(planned)
+    assert result['operation'] == 'plan_enterprise_strip'
+    flights = planning_adapter.consume_result(planned, result)
+    assert len(flights) == 1
+    # 100 m wide at 42.5 m spacing: three passes, centred, the middle one on the line.
+    assert result['dji_route']['pass_count'] == 3
+    assert result['statistics']['strip_count'] == 3
+
+
+def test_enterprise_system_area_carries_only_the_outer_ring():
+    planned = enterprise_area_request()
+    assert set(planned['survey_area']) == {'exterior'}
+    with pytest.raises(planning_adapter.PlanningError):
+        planning_adapter.plan({**planned, 'survey_area': AREA | {'holes': [AREA['exterior'][:3]]}})
+
+
+def test_consumer_drones_cannot_use_the_enterprise_planner():
+    with pytest.raises(planning_adapter.PlanningError):
+        planning_adapter.plan(enterprise_area_request(drone_profile_id='mini4pro'))
+
+
+def test_reversed_system_area_starts_pilot2_at_the_new_start():
+    forward = planning_adapter.plan(enterprise_area_request())
+    backward = planning_adapter.plan(enterprise_area_request(reverse_route=True))
+    rows = [row['position'] for row in backward['route']['waypoints']]
+    assert rows == [row['position'] for row in forward['route']['waypoints']][::-1]
+    reference = backward['dji_route']['takeoff_reference']
+    assert reference == {'latitude_deg': round(rows[0]['latitude_deg'], 6),
+                         'longitude_deg': round(rows[0]['longitude_deg'], 6)}
+    drone = registry.get('DJI Matrice 4E')
+    spec = MissionSpec(
+        waypoints=[(row['longitude_deg'], row['latitude_deg']) for row in rows],
+        altitude_m=100, speed_ms=5, finish_action='Return to Home',
+        rc_lost_action='Return to Home', gimbal_pitch=-90,
+        polygon=[(p['longitude_deg'], p['latitude_deg']) for p in AREA['exterior']],
+        side_overlap=.7, front_overlap=.7, enterprise_mode='system',
+        dji_route={'takeoff_reference': reference})
+    with tempfile.TemporaryDirectory() as folder:
+        path = str(Path(folder) / 'mission.kmz')
+        write_mission(drone, spec, path)
+        with zipfile.ZipFile(path) as archive:
+            template = archive.read('wpmz/template.kml').decode('utf-8')
+    assert ('<wpml:takeOffRefPoint>%.6f,%.6f,0.000000</wpml:takeOffRefPoint>'
+            % (reference['latitude_deg'], reference['longitude_deg'])) in template

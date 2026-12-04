@@ -3,8 +3,21 @@ name=FlyPath
 qgisMinimumVersion=3.34
 qgisMaximumVersion=4.99
 description=Generate DJI WPML KMZ mission files for 2D, oblique, corridor, orbit (3D model) and panorama drone missions directly from QGIS
-version=5.4.0
-changelog=5.4.0 - Shared Corridor planning, terrain samples and flight splitting
+version=6.0.0
+changelog=6.0.0 - Enterprise drones with DJI Pilot 2: the DJI Matrice 4E on the DJI RC Plus 2,
+    with more enterprise drones coming soon. A Consumer or Enterprise switch, and for
+    enterprise System or Waypoint mode. System mode plans 2D, Smart Oblique and corridor
+    routes the way Pilot 2 lays them out, so time, distance and photos match Pilot 2, with
+    Altitude Mode ALT or AGL (terrain follow, with the terrain packed in the mission), Photo
+    Mode, reverse route, and battery counts that include the trips to and from the route.
+    Waypoint mode flies every mission type, up to 2,000 waypoints per mission. Export to a
+    folder or straight to the RC Plus over USB. For every drone: full-automatic flight time now
+    counts speeding up, braking and a stop at each photo point (the former estimate ran up to 44
+    percent short); batteries are counted by flight time; Max Waypoints starts at 100 for
+    consumer and 500 for enterprise drones; oblique missions get Combine passes, which lets
+    passes share a mission until a battery or Max Waypoints runs out. Missions saved on
+    flypath.io with an older engine keep their own rules. Planning engine 2.4.0.
+    5.4.0 - Shared Corridor planning, terrain samples and flight splitting
     now preserve the same engine route across the plugin and website.
     Improved mission sync for saved planning requests and routes,
     including launch offsets, takeoff references, and Orbit rings and splits. Fixed

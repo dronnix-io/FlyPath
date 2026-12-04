@@ -193,8 +193,9 @@ def _test_orbits_split_into_flights_and_export_one_kmz_each():
         planner.droneModelCombo.setCurrentText('DJI Mini 4 Pro')
         planner.maxWaypointsSpin.setValue(70)
         planner.missionTypeCombo.setCurrentText('Orbit (3D Model)')
-        # Orbits get their own waypoint limit, with splitting on as in mapping.
-        assert planner.maxWaypointsSpin.value() == 200
+        # Orbits keep the waypoint limit, with splitting on as in mapping.
+        assert planner.maxWaypointsSpin.value() == 70
+        planner.maxWaypointsSpin.setValue(200)
         assert planner.splitCheck.isVisibleTo(planner) and planner.splitCheck.isChecked()
         planner.captureFullRadio.setChecked(True)
         planner.orbitRadiusSpin.setValue(30)
@@ -215,7 +216,11 @@ def _test_orbits_split_into_flights_and_export_one_kmz_each():
         assert result['validation']['export_allowed'], result['validation']
         flights = result['flights']
         assert len(flights) > 1 and all(f['waypoint_count'] <= 60 for f in flights)
-        assert planner.batteriesLabel.text() == str(len(flights))
+        # Short flights split by the waypoint limit share a battery.
+        batteries = sys.modules[type(planner).__module__]._batteries_for(flights)
+        assert batteries <= len(flights)
+        assert planner.batteriesLabel.text() == (str(batteries) if batteries == len(flights)
+                                                 else f'{batteries} ({len(flights)} flights)')
         assert len(planner._missions) == len(flights)
         assert planner.splitPartCombo.count() == len(flights)
 
@@ -275,9 +280,9 @@ def _test_orbits_split_into_flights_and_export_one_kmz_each():
         assert errors[0]['code'] == 'splitting_required_waypoint_limit'
         assert 'more than the limit of 60' in errors[0]['message']
 
-        # Leaving orbits brings back the mapping waypoint limit.
+        # Leaving orbits keeps the waypoint limit.
         planner.missionTypeCombo.setCurrentText('2D Mapping')
-        assert planner.maxWaypointsSpin.value() == 70
+        assert planner.maxWaypointsSpin.value() == 60
     finally:
         planner.close()
         canvas.close()

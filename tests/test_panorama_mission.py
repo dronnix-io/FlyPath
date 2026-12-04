@@ -179,7 +179,8 @@ def test_multiple_panorama_points_number_split_and_undo():
             planner.missionTypeCombo.setCurrentText('Panorama')
             assert planner.panoramaPointsRadio.isChecked()
             assert planner.placePointBtn.text() == 'Place Points on Map'
-            assert planner.maxWaypointsSpin.value() == 200 and not planner.maxWaypointsSpin.isHidden()
+            assert planner.maxWaypointsSpin.value() == mapping_limit == 100
+            assert not planner.maxWaypointsSpin.isHidden()
             planner.placePointBtn.setChecked(True)
             for metres in (0, 40, 80):
                 planner._on_panorama_point_placed(east(metres))
@@ -249,9 +250,9 @@ def test_multiple_panorama_points_number_split_and_undo():
                 mouse('release', end)
             assert refused.call_args[0][1] == 'Point Not Moved' and len(planner._panorama_points) == 3
 
-            # Leaving restores the mapping waypoint limit.
+            # Leaving keeps the waypoint limit.
             planner.missionTypeCombo.setCurrentText('2D Mapping')
-            assert planner.maxWaypointsSpin.value() == mapping_limit
+            assert planner.maxWaypointsSpin.value() == 50
         finally:
             planner.close()
             app.processEvents()
@@ -376,20 +377,21 @@ def test_panorama_orbit_switches_preserve_mapping_limit_and_low_altitude():
             planner.panoramaPointsRadio.click()
             planner._apply_kind_layout()
             assert planner.altitudeSpin.value() == 10
+            assert planner.maxWaypointsSpin.value() == 99
             planner.maxWaypointsSpin.setValue(80)
             planner.missionTypeCombo.setCurrentText(dialog.ORBIT_LABEL)
-            assert planner.maxWaypointsSpin.value() == 200
+            assert planner.maxWaypointsSpin.value() == 80
             planner.maxWaypointsSpin.setValue(70)
             planner.missionTypeCombo.setCurrentText('2D Mapping')
-            assert planner.maxWaypointsSpin.value() == 99
+            assert planner.maxWaypointsSpin.value() == 70
 
             planner.missionTypeCombo.setCurrentText(dialog.ORBIT_LABEL)
             planner.maxWaypointsSpin.setValue(60)
             planner.missionTypeCombo.setCurrentText('Panorama')
-            assert planner.maxWaypointsSpin.value() == 200
+            assert planner.maxWaypointsSpin.value() == 60
             planner.maxWaypointsSpin.setValue(50)
             planner.missionTypeCombo.setCurrentText('2D Mapping')
-            assert planner.maxWaypointsSpin.value() == 99
+            assert planner.maxWaypointsSpin.value() == 50
             assert planner.altitudeSpin.minimum() == 30
         finally:
             planner.close()

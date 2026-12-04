@@ -10,9 +10,11 @@ import types
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 if os.name == "nt" and os.environ.get("OSGEO4W_ROOT"):
     qgis_root = Path(os.environ["OSGEO4W_ROOT"])
+    # QGIS 3 ships Qt5 and qgis-ltr, QGIS 4 qt6 and qgis: add the ones present.
     _dll_directories = [
         os.add_dll_directory(str(qgis_root / path))
-        for path in ("bin", "apps/Qt5/bin", "apps/qgis-ltr/bin")
+        for path in ("bin", "apps/Qt5/bin", "apps/qt6/bin", "apps/qgis-ltr/bin", "apps/qgis/bin")
+        if (qgis_root / path).is_dir()
     ]
 
 from qgis.core import (  # noqa: E402

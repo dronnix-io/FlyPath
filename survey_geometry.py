@@ -29,6 +29,25 @@ def planning_area(polygon, crs):
     return parts[0] if len(parts) == 1 else {'parts': parts}
 
 
+def single_polygon_vertices(polygon, crs):
+    """The outer ring, as polygon_vertices, of an area that is one polygon
+    without holes: a DJI Pilot 2 System area has no holes or extra parts.
+    ValueError otherwise, rather than flying over what the area leaves out."""
+    area = planning_area(polygon, crs)
+    if area is None:
+        return None
+    if 'parts' in area:
+        raise ValueError(
+            'A DJI Pilot 2 System area is one polygon; this survey has %d separate '
+            'parts. Plan them as separate missions, or use Waypoint mode.' % len(area['parts']))
+    if area['holes']:
+        raise ValueError(
+            'A DJI Pilot 2 System area cannot leave out holes; this survey has %d. '
+            'Remove the holes, split the area around them, or use Waypoint mode.'
+            % len(area['holes']))
+    return polygon_vertices(polygon, crs)
+
+
 def polygon_vertices(polygon, crs):
     """Return the first exterior polygon ring as unclosed (lon, lat) pairs."""
     geometry = _wgs84(polygon, crs)

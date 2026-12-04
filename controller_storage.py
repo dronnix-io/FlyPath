@@ -161,6 +161,56 @@ def _run(script, *, timeout):
         raise
 
 
+# Exit codes of the DJI Pilot 2 controller copy (send_to_pilot2_download).
+PILOT2_OK = 0
+PILOT2_NO_DEVICE = 30
+PILOT2_NO_DOWNLOAD = 31
+PILOT2_NAME_TAKEN = 32
+
+
+def _ps_text(text):
+    return text.replace('/', '\\').replace("'", "''")
+
+
+def send_to_pilot2_download(files, copy_helper, *, timeout=90):
+    """Copy KMZ files to the Download folder of a DJI Pilot 2 controller (RC
+    Plus, RC Pro Enterprise) connected over USB, for import in Pilot 2.
+
+    `files` is [(file name, local path)]; `copy_helper` is the PowerShell
+    prelude that defines [FlyPathIFO.Op]::CopyTo. Nothing is copied if any of
+    the names is already in Download. Returns (exit code, stdout, stderr); the
+    code is one of the PILOT2_* values, -1 on a timeout, or None off Windows."""
+    if sys.platform != 'win32':
+        return None, '', 'Copying to the controller over USB needs Windows.'
+    # "+= ,@(...)" keeps each file as its own entry, even when there is one.
+    listing = ''.join(f"$files += ,@('{_ps_text(name)}', '{_ps_text(name[:-4])}', '{_ps_text(path)}')\n"
+                      for name, path in files)
+    script = (
+        copy_helper +
+        "$shell = New-Object -ComObject Shell.Application\n"
+        "$pc = $shell.Namespace(17)\n"
+        "$device = $null\n"
+        "foreach ($i in $pc.Items()) { if ($i.Name -match 'RC PLUS' -or $i.Name -match 'RC Pro Enterprise') { $device = $i; break } }\n"
+        f"if (-not $device) {{ exit {PILOT2_NO_DEVICE} }}\n"
+        "$storage = ($device.GetFolder.Items() | Select-Object -First 1)\n"
+        f"if (-not $storage) {{ exit {PILOT2_NO_DOWNLOAD} }}\n"
+        "$dl = $null\n"
+        "foreach ($it in $storage.GetFolder.Items()) { if ($it.Name -ieq 'Download') { $dl = $it; break } }\n"
+        f"if (-not $dl) {{ exit {PILOT2_NO_DOWNLOAD} }}\n"
+        "$files = @()\n" + listing +
+        "foreach ($m in $files) { foreach ($f in $dl.GetFolder.Items()) { if ($f.Name -ieq $m[0] -or $f.Name -ieq $m[1]) "
+        f"{{ Write-Output $m[0]; exit {PILOT2_NAME_TAKEN} }} }} }}\n"
+        "foreach ($m in $files) { $res = [FlyPathIFO.Op]::CopyTo($m[2], $dl, $m[0]); if ($res -ne 'OK') { Write-Error $res; exit 33 } }\n"
+        "Write-Output 'OK'; exit 0\n"
+    )
+    try:
+        result, temp_dir = _run(lambda _temp_dir: script, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return -1, '', 'timed out'
+    shutil.rmtree(temp_dir, ignore_errors=True)
+    return result.returncode, result.stdout, result.stderr
+
+
 def list_shell_children(parts):
     """Return immediate child folder names for an RC browser path."""
     if sys.platform != 'win32':

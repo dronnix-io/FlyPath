@@ -6,3 +6,6 @@ docs/           export-ignore
 .github/        export-ignore
 .gitignore      export-ignore
 .gitattributes  export-ignore
+
+# Binary data shipped with the plugin.
+*.bin           binary
