@@ -3479,19 +3479,21 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
     def _agl_terrain_flights(self):
         """Terrain follow for an AGL System route, as Terrain follow does it:
-        points added along Pilot 2's lines wherever the ground moves more than
-        the tolerance, with the ground under each point and (for the preview)
-        its height above the first point. The export writes ground + altitude
-        as WGS84 heights, as Pilot 2 does. From the DEM layer, or the online
-        tiles without one. None, with export blocked, when the terrain cannot
-        be read."""
+        points added along every leg Pilot 2 flies wherever the ground moves
+        more than the tolerance, with the ground under each point and (for
+        the preview) its height above the first point. Every leg, not every
+        other one: corridor bends and Smart Oblique passes do not alternate
+        line and connector, and connectors are flown at the AGL height too.
+        The export writes ground + altitude as WGS84 heights, as Pilot 2 does.
+        From the DEM layer, or the online tiles without one. None, with
+        export blocked, when the terrain cannot be read."""
         route = [point for flight in (self._missions or []) for point in flight]
         if len(route) < 2:
             return None
         try:
             points, ground = densify_by_terrain(
                 route, self._terrain.sample, self.terrainToleranceSpin.value(),
-                max_points=_AGL_MAX_POINTS)
+                max_points=_AGL_MAX_POINTS, all_legs=True)
             self._terrain_failed = False
         except (_TerrainError, ValueError) as exc:
             self._block_terrain_export(exc)
