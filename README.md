@@ -4,9 +4,9 @@
 
 # FlyPath
 
-**FlyPath** is a free, open-source QGIS plugin for planning drone mapping and 3D capture missions and sending them straight to DJI Fly. It writes DJI's own WPML mission files (KMZ), so no conversion tools or third-party flight apps are needed.
+**FlyPath** is a free, open-source QGIS plugin for planning drone mapping and 3D capture missions and sending them straight to DJI Fly, or to DJI Pilot 2 for enterprise drones. It writes DJI's own WPML mission files (KMZ), so no conversion tools or third-party flight apps are needed.
 
-Draw or pick a survey area in QGIS, choose a mission type, preview the route on the map, and save it to your computer or send it to the DJI RC over USB.
+Draw or pick a survey area in QGIS, choose a mission type, preview the route on the map, and save it to your computer or send it to the DJI RC (or the DJI RC Plus) over USB.
 
 Developed and maintained by [Dronnix](https://www.dronnix.com), a drone mapping and geospatial AI company.
 
@@ -23,6 +23,7 @@ Follow FlyPath updates on [X (@SalarDrones)](https://x.com/SalarDrones) and [Lin
 - [Mission types](#mission-types)
 - [Choosing how the drone flies](#choosing-how-the-drone-flies)
 - [Terrain, takeoff and splitting](#terrain-takeoff-and-splitting)
+- [Enterprise drones (DJI Pilot 2)](#enterprise-drones-dji-pilot-2)
 - [Step-by-step guide](#step-by-step-guide)
 - [Your missions on flypath.io](#your-missions-on-flypathio)
 - [Supported drones](#supported-drones)
@@ -36,12 +37,13 @@ Follow FlyPath updates on [X (@SalarDrones)](https://x.com/SalarDrones) and [Lin
 ## What FlyPath does
 
 - **Five mission types:** 2D Mapping, Oblique Mapping, Corridor Mapping, Orbit (3D Model) and Panorama.
+- **Consumer and enterprise drones:** DJI Fly drones such as the Mini 4 Pro, and the DJI Matrice 4E with DJI Pilot 2.
 - **Plans with your GIS data:** draw an area, or use any polygon or line layer or a QGIS selection.
 - **Shows the real route:** a live preview with flight time, distance, photos, waypoints and batteries.
 - **Handles big jobs:** splits a survey into several flights by battery and waypoint limit.
 - **Follows the ground:** optional terrain follow from free online elevation data or your own DEM.
 - **Sends to the controller:** replaces a mission on the DJI RC over USB, with a picture of each mission so you pick the right one.
-- **Works with flypath.io:** save missions to your free account and open them again in QGIS.
+- **Works with flypath.io:** save missions to your flypath.io account and open them again in QGIS.
 
 ---
 
@@ -94,7 +96,10 @@ Choose one of two **Patterns**:
 
 - Each pass reaches past the area by altitude / tan(camera angle), so the middle of every photo still lands inside the area and its edges are seen from every side.
 - Line and photo spacing follow the tilted camera's distance to the ground, so the overlap you set is kept.
-- Every pass flies as its own flights. The RC part picker names each one, for example **Nadir**, **Grid** or **Facing NE**.
+- By default every pass flies as its own flights. The RC part picker names each one, for example **Nadir**, **Grid** or **Facing NE**.
+- Tick **Combine passes** under Mission Splitting to fly the passes together instead: a flight then carries whole passes until a battery or **Max Waypoints** runs out, and the camera turns at the start of each pass.
+
+![Oblique Mapping with Combine passes off (one flight per pass) and on (passes sharing flights)](docs/images/oblique_combine_passes.png)
 
 ### Corridor Mapping
 
@@ -210,6 +215,64 @@ Tick **Enable splitting** under Mission Splitting. FlyPath divides the mission i
 
 ---
 
+## Enterprise drones (DJI Pilot 2)
+
+FlyPath plans missions for enterprise drones flown with **DJI Pilot 2**. The **DJI Matrice 4E** on the **DJI RC Plus 2** is available now; the other enterprise drones are listed as *Coming soon* in the Drone list.
+
+### Choose the platform and mode
+
+Under Mission Setup, set **Platform** to **Enterprise** and pick the drone. Next to it, **Mode** chooses how Pilot 2 flies the mission:
+
+![The FlyPath panel with Platform set to Enterprise, the Matrice 4E selected and Mode set to System](docs/images/enterprise_platform_mode.png)
+
+| Mode | What Pilot 2 does | Mission types |
+|---|---|---|
+| **System** | Lays out the flight lines itself from a DJI mapping route, like a mission made in Pilot 2 | 2D Mapping (area route), Oblique Mapping (Smart Oblique), Corridor Mapping (linear route) |
+| **Waypoint** | Flies FlyPath's waypoints and takes a photo at each one | Every mission type |
+
+### System mode
+
+FlyPath plans the route with Pilot 2's own rules, so the preview, flight time, distance, photos and lines match what Pilot 2 shows after import.
+
+![A System 2D Mapping route for the Matrice 4E, with the Mission Stats card](docs/images/enterprise_system_2d.png)
+
+- **Smart Oblique** flies one grid with the camera turning between five views, as Pilot 2 does. **Corridor Mapping** flies passes on both sides of the centre line, the Buffer wide on each side.
+- **Photo Mode** sets how Pilot 2 triggers the camera: **Timed interval** or **Distance interval**. Pilot 2 sets the spacing from the front overlap.
+- **Altitude Mode**: **ALT** keeps the altitude above the takeoff point (a flat route). **AGL** is terrain follow: FlyPath adds points along every leg where the ground moves more than the Terrain Tolerance, sets each one the altitude above the ground, and packs the terrain (DSM) in the mission, so Pilot 2 needs no download. Ground heights come from your DEM or the online elevation data and are written as WGS84 heights, as Pilot 2 expects.
+- **Reverse route** flies the same lines from the other end.
+- **Batteries** includes each battery's climb, the trip to the route and the trip home. Pilot 2 resumes the route after a battery swap. If one battery cannot reach part of the route from the planned takeoff point (a long corridor, for example), Batteries shows the minimum as **N+ (move takeoff)**: take off closer to where the route resumes for the later batteries.
+- One System route is one mission, so splitting and Max Waypoints do not apply.
+
+![Smart Oblique and a System corridor for the Matrice 4E](docs/images/enterprise_smart_oblique_corridor.png)
+
+![An AGL (terrain follow) System route, with the added terrain points on the map](docs/images/enterprise_agl_terrain.png)
+
+FlyPath refuses a System route it cannot make safe, with a message that says what to change:
+
+- A survey area with holes or several parts: Pilot 2 area routes cannot leave anything out. Split the area, or use Waypoint mode.
+- A corridor bend too sharp for the corridor width, where the passes would fold back.
+- AGL terrain with gaps under the route.
+
+### Waypoint mode
+
+Every mission type, including Orbit and Panorama, written the way Pilot 2 saves its own waypoint missions, so Pilot 2 imports it unchanged. A mission takes up to 2,000 waypoints; **Max Waypoints** starts at 500 and splits larger ones into several missions.
+
+### Send to DJI RC Plus
+
+Under **Export Mission**, set **Destination** to **Send to DJI RC Plus (Pilot 2)**:
+
+1. Connect the RC Plus to your computer with USB and allow file transfer.
+2. Click **Send to DJI RC Plus**. FlyPath copies the mission (or each part of a split one) to the controller's Download folder. A mission with the same name there is never overwritten.
+3. In DJI Pilot 2, open the flight route library, choose import, and pick the mission from Download.
+
+![The Export Mission area with Send to DJI RC Plus (Pilot 2) selected](docs/images/enterprise_send_rc_plus.png)
+
+![The imported FlyPath mission in DJI Pilot 2 on the RC Plus 2](docs/images/enterprise_pilot2_import.png)
+
+**Save to computer** works too: copy the KMZ to the controller yourself and import it in Pilot 2.
+
+---
+
 ## Step-by-step guide
 
 ### Step 1: Define the survey area
@@ -274,7 +337,7 @@ Only one area is active at a time. Corridor Mapping uses a **line** instead of a
 |---|---|
 | Enable splitting | Divide the mission into several flights |
 | Split Missions / Min Flights | The smallest number of flights. Corridor calls it **Min Flights** and splits the line into stretches |
-| Max Waypoints | The most waypoints in one flight (DJI allows about 200). Orbits and panoramas use 200 |
+| Max Waypoints | The most waypoints in one flight. Starts at 100 for consumer drones (DJI Fly allows up to 200) and 500 for enterprise drones (up to 2,000) |
 | Cross-hatch | 2D only. Fly the grid again at 90° |
 | Reverse route | Start from the other end; in Orbit, fly counterclockwise |
 | Terrain follow | Keep the same height above the ground |
@@ -310,7 +373,7 @@ Click **Preview on Map**. FlyPath draws the route:
 
 ![The route preview on the map, with the Mission Stats card](docs/images/map_preview.png)
 
-The **Mission Stats** card on the map shows the flight time, batteries, distance, waypoints, photos, front overlap and lines. Once the preview is on the map, changing a setting redraws the route and the numbers straight away. Hover over any setting for a short explanation.
+The **Mission Stats** card on the map shows the flight time, batteries, distance, waypoints, photos, front overlap and lines. In Full capture the flight time counts speeding up, braking and the stop at every photo point, as the drone flies it. Once the preview is on the map, changing a setting redraws the route and the numbers straight away. Hover over any setting for a short explanation.
 
 ### Step 4: Export
 
@@ -354,7 +417,7 @@ A split mission is saved as one file per flight: `<name>_1_of_N.kmz`, `<name>_2_
 |---|---|---|
 | Best for | Planning with your GIS data (layers, selections, DEMs) and sending missions to the DJI RC | Keeping all your missions in one place, sharing them, and planning in any browser without QGIS |
 | Works offline | Yes, once installed | No, it is a website |
-| Account | Not needed | Free account |
+| Account | Not needed | flypath.io account |
 
 Coming to flypath.io: 2D maps and 3D models made in the cloud from the photos of the missions you fly.
 
@@ -405,6 +468,8 @@ Not connected yet? The tab explains what an account adds and links to [flypath.i
 | DJI Mavic 3 Pro | Field-test reports wanted |
 | DJI Mavic 4 Pro | Field-test reports wanted |
 | DJI Lito X1 | Field-test reports wanted |
+| DJI Matrice 4E (DJI Pilot 2) | Verified on the DJI RC Plus 2: every mission type, System and Waypoint mode |
+| DJI Matrice 4T, 4D, 4TD, Mavic 3E, 3T, 3M, Matrice 3D, 3TD, 30, 30T | Coming soon |
 
 > The standard DJI Mini 3 has no waypoint missions, so it is not supported. Of the Mavic 3 family the Mavic 3 Classic and Mavic 3 Pro are supported. On the Air 3, Air 3S, Mavic 3 Pro and Mavic 4 Pro, select the wide (main Hasselblad) camera for mapping. The Mavic 3 Classic and Mavic 3 Pro pair with a DJI RC, RC-N1 or RC Pro: use Save to computer if Send to DJI RC does not find the controller.
 
@@ -465,7 +530,9 @@ Go to **Plugins > FlyPath > FlyPath**, or click the FlyPath icon in the toolbar.
 ## Known limitations
 
 - Tested on Windows 10 / 11 and Linux. macOS is planned.
-- Sending to the RC needs a DJI RC2 over USB, with one existing DJI Fly mission for each flight you send.
+- Sending to the RC needs a DJI RC2 over USB, with one existing DJI Fly mission for each flight you send. Sending to the DJI RC Plus copies the mission to its Download folder; import it in DJI Pilot 2.
+- Enterprise System missions can be saved to flypath.io once the website supports them; until then, export them as a KMZ or send them to the RC Plus. Enterprise Oblique missions are local only.
+- AGL (terrain follow) System routes write WGS84 heights, converted from the DEM's sea-level heights. Fly your first AGL mission over open ground and check the heights Pilot 2 shows.
 - Terrain follow uses a bare-earth elevation model of about 30 m, so it does not see trees or buildings. Heights are measured from takeoff at the first waypoint of each flight.
 - Oblique terrain follow works out where the camera looks at takeoff level, so on steep slopes the photo centres move a little. Oblique, Orbit and Panorama missions with terrain follow cannot be saved to flypath.io yet.
 - Panorama terrain follow sets a height at each point only, so the drone climbs or descends in a straight line between points. Over a ridge between two points, keep a safe altitude.
