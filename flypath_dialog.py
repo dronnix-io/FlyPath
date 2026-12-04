@@ -296,6 +296,8 @@ class _TerrainLayerSampler:
         elev, rv = self._layer_dp.sample(self._layer_xform.transform(QgsPointXY(lon, lat)),1)
         if not rv:
             raise _TerrainError('Waypoint is outside the selected DEM layer.')
+        if elev is None or not math.isfinite(elev):
+            raise _TerrainError('The selected DEM layer has no data under the route.')
         return elev
 
 # ── MTP PowerShell exit codes ─────────────────────────────────────────────
