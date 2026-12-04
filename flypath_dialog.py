@@ -4273,7 +4273,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         else:
             self.linesLabel.setText(str(stats['strip_count']))
         if 'batteries_needed' in stats:              # a Pilot 2 System route
-            self.batteriesLabel.setText(str(stats['batteries_needed']))
+            # None: one battery cannot reach the route and come back.
+            needed = stats['batteries_needed']
+            self.batteriesLabel.setText('Out of reach' if needed is None else str(needed))
         else:
             batteries = _batteries_for(result['flights'])
             self.batteriesLabel.setText(str(batteries) if batteries == len(result['flights'])
@@ -4354,7 +4356,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 self._missions = [plan['waypoints'] for plan in self._terrain_flights]
                 self.waypointsLabel.setText(
                     f"{sum(len(plan['waypoints']) for plan in self._terrain_flights):,}")
-            if (self._mission_kind() in ('orbit', 'panorama')
+            if ((self._mission_kind() in ('orbit', 'panorama')
+                 or result.get('operation', '').startswith('plan_enterprise_'))
                     and not result['validation']['export_allowed']):
                 self._set_info(result['validation']['errors'][0]['message'])
             return result
