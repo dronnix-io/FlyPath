@@ -563,9 +563,14 @@ def validate_mission_provenance(mission):
     corridor = settings.get('mapping_style') == 'corridor'
     if not isinstance(request, dict):
         raise ValueError('The saved planning request is missing.')
-    if oblique and not _orbit_capable(result.get('engine_version'), OBLIQUE_MIN_ENGINE_VERSION):
+    system = (str(request.get('operation', '')).startswith('plan_enterprise_')
+              or settings.get('enterprise_mode') == 'system')
+    if oblique and not system and not _orbit_capable(result.get('engine_version'),
+                                                     OBLIQUE_MIN_ENGINE_VERSION):
         raise ValueError('This saved oblique engine version is not supported.')
-    if corridor:
+    if system:
+        _validate_system_request(mission, request, settings)
+    elif corridor:
         if not _orbit_capable(result.get('engine_version'), CORRIDOR_MIN_ENGINE_VERSION):
             raise ValueError('This saved corridor engine version is not supported.')
         expected = {
@@ -772,6 +777,67 @@ def validate_mission_provenance(mission):
         kind = 'orbit' if settings.get('mapping_style') == 'orbit' else 'planning'
         raise ValueError('The saved %s result does not match its request.' % kind)
     return supported, flights
+
+
+ENTERPRISE_SYSTEM_OPERATIONS = {
+    '2d': 'plan_enterprise_area',
+    'corridor': 'plan_enterprise_strip',
+}
+
+
+def _validate_system_request(mission, request, settings):
+    """A saved DJI Pilot 2 System route (area or linear) against the mission
+    settings it was saved with. Its request has its own fields: no split,
+    turn style, cross-hatch or terrain follow."""
+    style = settings.get('mapping_style', '2d')
+    if style not in ENTERPRISE_SYSTEM_OPERATIONS:
+        raise ValueError('flypath.io stores DJI Pilot 2 System routes for 2D and corridor only.')
+    if settings.get('enterprise_mode') != 'system':
+        raise ValueError('The saved System route does not match the mission settings.')
+    expected = {
+        'operation': ENTERPRISE_SYSTEM_OPERATIONS[style],
+        'mapping_style': style,
+        'drone_profile_id': mission.get('drone_model'),
+        'altitude_m': settings.get('altitude'),
+        'speed_m_s': settings.get('speed'),
+        'side_overlap_ratio': _ratio(settings.get('side_overlap')),
+        'finish_action': WEBSITE_FINISH_ACTIONS.get(settings.get('finish_action', 'goHome')),
+        'capture': {'mode': 'dji_interval', 'shoot_type': settings.get('shoot_type', 'time'),
+                    'front_overlap_ratio': _ratio(settings.get('front_overlap'))},
+    }
+    geometry = mission.get('polygon') or []
+    if style == 'corridor':
+        half = settings.get('corridor_width')
+        half = half / 2.0 if type(half) in (int, float) else None
+        expected.update(left_extend_m=half, right_extend_m=half)
+        line = request.get('centre_line')
+        saved = ([[point.get('latitude_deg'), point.get('longitude_deg')] for point in line]
+                 if isinstance(line, list) and all(isinstance(point, dict) for point in line)
+                 else None)
+    else:
+        expected.update(margin_m=settings.get('margin', 0),
+                        reverse_route=bool(settings.get('reverse_route')))
+        area = request.get('survey_area')
+        exterior = area.get('exterior') if isinstance(area, dict) else None
+        saved = ([[point.get('latitude_deg'), point.get('longitude_deg')] for point in exterior]
+                 if isinstance(exterior, list) and all(isinstance(point, dict) for point in exterior)
+                 else None)
+        direction = request.get('direction')
+        automatic = bool(settings.get('auto_direction'))
+        value = settings.get('direction')
+        # The website keeps the direction below 180; the lines are the same
+        # both ways, so compare Pilot 2's bearing modulo 180.
+        if (not isinstance(direction, dict)
+                or direction.get('mode') != ('automatic' if automatic else 'manual')
+                or direction.get('convention') != DJI_DIRECTION_CONVENTION
+                or (not automatic and (type(value) not in (int, float)
+                                       or type(direction.get('value_deg')) is not int
+                                       or direction['value_deg'] % 180 != dji_direction(value) % 180))):
+            raise ValueError('The saved System direction does not match the mission settings.')
+    if any(request.get(key) != value for key, value in expected.items()):
+        raise ValueError('The saved System route does not match the mission settings.')
+    if saved != geometry:
+        raise ValueError('The saved System route does not match the mission geometry.')
 
 
 def results_match(first, second):

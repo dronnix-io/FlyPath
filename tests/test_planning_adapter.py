@@ -219,6 +219,75 @@ def test_oblique_combined_passes_round_trip_through_the_website():
         validate_mission(changed)
 
 
+def _system_mission(style):
+    """A DJI Pilot 2 System mission as the plugin sends it to flypath.io."""
+    exterior = [(p['longitude_deg'], p['latitude_deg']) for p in AREA['exterior']]
+    common = dict(drone_profile_id='matrice4e', altitude_m=80, speed_m_s=8,
+                  side_overlap_ratio=.7, front_overlap_ratio=.8, shoot_type='distance',
+                  finish_action='Return to Home')
+    settings = {
+        'mapping_style': style, 'capture_mode': 'semi', 'flight_path': 'curved',
+        'finish_action': 'goHome', 'rc_lost_action': 'goBack', 'altitude': 80, 'speed': 8,
+        'side_overlap': 70, 'front_overlap': 80, 'terrain_follow': False,
+        'takeoff_reference': 'per_flight', 'split_count': 1, 'split_enabled': False,
+        'auto_direction': False, 'reverse_route': True, 'split_max_wp': 500,
+        'launch_offset_m': 0, 'enterprise_mode': 'system', 'altitude_mode': 'agl',
+        'shoot_type': 'distance',
+    }
+    if style == 'corridor':
+        line = exterior[:3]
+        planned = planning_adapter.build_enterprise_strip_request(
+            centre_line=line, extend_m=40, **common)
+        settings.update(corridor_width=80.0, corridor_break_indices=[])
+        polygon = [[lat, lon] for lon, lat in line]
+    else:
+        # The pilot set 200 degrees; flypath.io keeps 20 (the same lines).
+        planned = planning_adapter.build_enterprise_area_request(
+            exterior=exterior, margin_m=5, automatic_direction=False, direction_deg=200,
+            reverse_route=True, **common)
+        settings.update(direction=20.0, margin=5.0, cross_hatch=False)
+        polygon = [[lat, lon] for lon, lat in exterior]
+    return {'drone_model': 'matrice4e', 'polygon': polygon, 'settings': settings,
+            'planning_request': planned, 'planning_result': planning_adapter.plan(planned)}
+
+
+@pytest.mark.parametrize('style', ['2d', 'corridor'])
+def test_system_route_round_trips_through_the_website(style):
+    # Reported: an unchanged System 2D plan failed the import check, which
+    # expected ordinary 2D fields.
+    from FlyPath.flypath_sync import validate_mission
+    mission = _system_mission(style)
+    validate_mission(mission)
+    supported, flights = planning_adapter.validate_mission_provenance(mission)
+    assert supported
+    assert flights[0]['waypoints'] == [
+        (row['position']['longitude_deg'], row['position']['latitude_deg'])
+        for row in mission['planning_result']['route']['waypoints']]
+
+
+@pytest.mark.parametrize('style, key, value', [
+    ('2d', 'altitude', 90), ('2d', 'shoot_type', 'time'), ('2d', 'direction', 30.0),
+    ('2d', 'reverse_route', False), ('2d', 'enterprise_mode', 'waypoint'),
+    ('corridor', 'corridor_width', 60.0), ('corridor', 'front_overlap', 70),
+])
+def test_system_route_must_match_its_saved_settings(style, key, value):
+    mission = _system_mission(style)
+    mission['settings'][key] = value
+    with pytest.raises(ValueError):
+        planning_adapter.validate_mission_provenance(mission)
+
+
+def test_system_settings_need_system_mode():
+    from FlyPath.flypath_sync import validate_mission, FlypathSyncError
+    mission = _system_mission('2d')
+    for changes in ({'enterprise_mode': 'waypoint'}, {'enterprise_mode': 'drone'},
+                    {'altitude_mode': 'terrain'}, {'mapping_style': 'orbit'}):
+        changed = deepcopy(mission)
+        changed['settings'].update(changes)
+        with pytest.raises(FlypathSyncError):
+            validate_mission(changed)
+
+
 def test_reverse_route_reverses_engine_waypoints():
     normal = planning_adapter.plan(request())
     reversed_result = planning_adapter.plan(request(reverse_route=True))

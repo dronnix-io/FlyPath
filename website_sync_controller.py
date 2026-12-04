@@ -447,6 +447,14 @@ class WebsiteSyncLifecycleMixin:
             # Semi-automatic front overlap is derived from speed and interval,
             # not a setting the pilot chose, so it is not sent as one.
             settings['front_overlap'] = self.frontOverlapSpin.value()
+        if self._is_enterprise():
+            settings['enterprise_mode'] = self._enterprise_mode()
+            if self._enterprise_system():
+                # DJI Pilot 2 lays out the route: its altitude and photo modes
+                # and front overlap are the pilot's settings.
+                settings.update(altitude_mode=self._altitude_mode(),
+                                shoot_type=self._photo_mode(),
+                                front_overlap=self.frontOverlapSpin.value())
         if self.terrainFollowCheck.isChecked() and kind != 'panorama':
             settings['terrain_tolerance'] = round(self.terrainToleranceSpin.value(), 1)
         return settings
@@ -896,6 +904,14 @@ class WebsiteSyncLifecycleMixin:
         # the next Update use the same name.
         self.missionNameEdit.setText(mission.get('name') or '')
         self._select_drone(drone_name)          # switches the platform if needed
+        if self._is_enterprise():
+            system = settings.get('enterprise_mode', 'waypoint') == 'system'
+            (self.entSystemRadio if system else self.entWaypointRadio).setChecked(True)
+            for combo, value in ((self.altitudeModeCombo, settings.get('altitude_mode', 'alt')),
+                                 (self.photoModeCombo, settings.get('shoot_type', 'time'))):
+                index = combo.findData(value)
+                if index >= 0:
+                    combo.setCurrentIndex(index)
         (self.captureFullRadio if capture == 'full'
          else self.captureSemiRadio).setChecked(True)
         if settings.get('flight_path', 'curved') in ('curved', 'straight'):

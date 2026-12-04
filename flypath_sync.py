@@ -225,6 +225,9 @@ def validate_mission(mission):
                  'panorama_layout': ('points', 'area'),
                  'takeoff_reference': ('shared', 'per_flight'),
                  'flight_path': ('straight', 'curved'),
+                 'enterprise_mode': ('system', 'waypoint'),
+                 'altitude_mode': ('alt', 'agl'),
+                 'shoot_type': ('time', 'distance'),
                  'finish_action': tuple(WEBSITE_FINISH_ACTIONS.values()),
                  'rc_lost_action': tuple(WEBSITE_RC_LOST_ACTIONS.values())}
         for key, choices in enums.items():
@@ -274,6 +277,14 @@ def validate_mission(mission):
                     or not 0 <= settings.get('panorama_spacing', 0) <= 5000):
                 raise ValueError()
         if 'oblique_combine_passes' in settings and settings.get('mapping_style') != 'oblique':
+            raise ValueError()
+        # A DJI Pilot 2 System route: 2D or corridor, with its altitude and
+        # photo modes; Waypoint mode plans like a consumer mission.
+        if (('altitude_mode' in settings or 'shoot_type' in settings)
+                and settings.get('enterprise_mode') != 'system'):
+            raise ValueError()
+        if (settings.get('enterprise_mode') == 'system'
+                and settings.get('mapping_style', '2d') not in ('2d', 'corridor')):
             raise ValueError()
         if settings.get('mapping_style') == 'oblique':
             if (settings.get('oblique_pattern') not in ('fast', 'full')
