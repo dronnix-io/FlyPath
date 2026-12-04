@@ -128,6 +128,7 @@ from .hardware import registry
 from . import form_rows, planning_adapter
 from . import controller_storage
 from . import dsm_export
+from . import geoid
 from . import survey_geometry
 from . import takeoff_adapter
 from . import mission_export
@@ -3501,13 +3502,15 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
     def _agl_dsm(self):
         """The DSM packed into an AGL System route: the same terrain source
         sampled around the planned route (area, oblique or corridor) in Pilot
-        2's DSM format."""
+        2's DSM format. Pilot 2 reads its values as WGS84 ellipsoid heights,
+        so the DEM's sea-level heights are converted."""
         route = [point for flight in (self._missions or []) for point in flight]
         if not route:
             route = survey_geometry.polygon_vertices(self._survey_polygon, self._survey_polygon_crs)
         lons = [lon for lon, _ in route]
         lats = [lat for _, lat in route]
-        data = dsm_export.build(self._terrain.sample, (min(lons), min(lats), max(lons), max(lats)))
+        data = dsm_export.build(geoid.ellipsoid_sampler(self._terrain.sample),
+                                (min(lons), min(lats), max(lons), max(lats)))
         return (datetime.datetime.now().strftime('%y%m%d%H%M%S') + '_FlyPathDSM.tif', data)
 
     def _block_terrain_export(self, exc):
@@ -5396,11 +5399,12 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                         'Terrain data could not be loaded for the AGL route. FlyPath '
                         'will not substitute a flat mission.')
                     return
-                # Pilot 2 flies an AGL route at WGS84 heights: the ground (the
-                # values in the packed DSM) plus the altitude, as its own.
+                # Pilot 2 flies an AGL route at WGS84 ellipsoid heights: the
+                # ground (the values in the packed DSM, sea level made
+                # ellipsoid) plus the altitude, as its own.
                 altitude = self.altitudeSpin.value()
                 route = terrain[0]['waypoints']
-                heights = [ground + altitude for ground in terrain[0]['ground']]
+                heights = geoid.agl_route_heights(route, terrain[0]['ground'], altitude)
             self._export_enterprise(mission, [(route, heights, None)])
             return
 

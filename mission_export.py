@@ -44,8 +44,12 @@ class ExportSettings:
 
 def write_kmz(filepath, settings, waypoints, mission_name, *,
               create_time_ms=None, heights=None, actions=None):
-    """Write one mission, applying the launch datum to all written heights."""
+    """Write one mission, applying the launch datum to all written heights.
+    An AGL System route has none: its heights are WGS84 and its altitude is
+    the clearance above the ground."""
     offset = settings.launch_offset_m
+    if settings.altitude_mode == 'agl' and settings.enterprise_mode == 'system':
+        offset = 0.0
     if heights is None and settings.heights is not None:
         heights = list(settings.heights)
     spec = MissionSpec(

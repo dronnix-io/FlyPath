@@ -127,6 +127,36 @@ def test_split_export_names_and_applies_launch_offset():
     assert captured[1][1].actions == ['second']
 
 
+def test_agl_system_route_ignores_the_launch_offset():
+    # Reported case: 100 m ground, 50 m clearance, +10 m launch offset wrote
+    # 140 m and 40 m. AGL System heights are WGS84 and the altitude is the
+    # clearance above ground, so neither takes the launch datum.
+    captured = []
+    original = mission_export.write_mission
+    mission_export.write_mission = (
+        lambda drone, spec, path: captured.append(spec))
+    common = dict(
+        drone=registry.get('DJI Matrice 4E'), altitude_m=50, speed_ms=10,
+        finish_action='Return to Home', rc_lost_action='Return to Home',
+        gimbal_pitch=-90, polygon=None, side_overlap=.7, front_overlap=.8,
+        direction_deg=0, margin_m=0, capture_mode='full', curved_path=True,
+        launch_offset_m=10, enterprise_mode='system')
+    try:
+        mission_export.write_kmz(
+            'agl.kmz', mission_export.ExportSettings(altitude_mode='agl', **common),
+            [(0, 0), (1, 1)], 'AGL', heights=[150, 150])
+        mission_export.write_kmz(
+            'alt.kmz', mission_export.ExportSettings(altitude_mode='alt', **common),
+            [(0, 0), (1, 1)], 'ALT')
+    finally:
+        mission_export.write_mission = original
+    assert captured[0].altitude_m == 50
+    assert captured[0].heights == [150, 150]
+    # Takeoff-relative heights still take it.
+    assert captured[1].altitude_m == 40
+
+
 if __name__ == '__main__':
     test_split_export_names_and_applies_launch_offset()
+    test_agl_system_route_ignores_the_launch_offset()
     print('mission export tests passed')
