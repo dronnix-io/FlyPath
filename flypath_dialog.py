@@ -225,6 +225,12 @@ except AttributeError:                       # pragma: no cover - older QGIS
                            getattr(Qgis, 'ARGB32_Premultiplied', 13))
 
 
+def _launch_too_far(result):
+    """True when a Pilot 2 System route is out of one battery's reach from its
+    planned takeoff point (still flyable: Pilot 2 resumes after a swap)."""
+    return any(warning.get('code') == 'launch_too_far' for warning in result.get('warnings') or ())
+
+
 class _TerrainError(Exception):
     """Elevation data could not be fetched or decoded."""
 
@@ -4273,9 +4279,11 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         else:
             self.linesLabel.setText(str(stats['strip_count']))
         if 'batteries_needed' in stats:              # a Pilot 2 System route
-            # None: one battery cannot reach the route and come back.
-            needed = stats['batteries_needed']
-            self.batteriesLabel.setText('Out of reach' if needed is None else str(needed))
+            # Out of one battery's reach from the planned takeoff point: the
+            # count is a minimum, flown by taking off closer after each swap.
+            far = _launch_too_far(result)
+            self.batteriesLabel.setText(f"{stats['batteries_needed']}+ (move takeoff)" if far
+                                        else str(stats['batteries_needed']))
         else:
             batteries = _batteries_for(result['flights'])
             self.batteriesLabel.setText(str(batteries) if batteries == len(result['flights'])
@@ -4356,10 +4364,12 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 self._missions = [plan['waypoints'] for plan in self._terrain_flights]
                 self.waypointsLabel.setText(
                     f"{sum(len(plan['waypoints']) for plan in self._terrain_flights):,}")
-            if ((self._mission_kind() in ('orbit', 'panorama')
-                 or result.get('operation', '').startswith('plan_enterprise_'))
+            if (self._mission_kind() in ('orbit', 'panorama')
                     and not result['validation']['export_allowed']):
                 self._set_info(result['validation']['errors'][0]['message'])
+            elif _launch_too_far(result):
+                self._set_info(next(warning['message'] for warning in result['warnings']
+                                    if warning['code'] == 'launch_too_far'))
             return result
         except (ValueError, planning_adapter.PlanningError, _TerrainError) as exc:
             self._planning.plan_failed()
