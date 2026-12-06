@@ -3,8 +3,11 @@ name=FlyPath
 qgisMinimumVersion=3.34
 qgisMaximumVersion=4.99
 description=Generate DJI WPML KMZ mission files for 2D, oblique, corridor, orbit (3D model) and panorama drone missions directly from QGIS
-version=6.0.0
-changelog=6.0.0 - Enterprise drones with DJI Pilot 2: the DJI Matrice 4E on the DJI RC Plus 2,
+version=6.0.1
+changelog=6.0.1 - The DJI Mini 3 Pro is no longer offered: DJI Fly on it has no waypoint
+    missions. The Lito X1 is now community-verified with the DJI RC 2. Opening a Mini 4 Pro
+    mission from flypath.io while the panel is on Enterprise now applies its consumer limits.
+    6.0.0 - Enterprise drones with DJI Pilot 2: the DJI Matrice 4E on the DJI RC Plus 2,
     with more enterprise drones coming soon. A Consumer or Enterprise switch, and for
     enterprise System or Waypoint mode. System mode plans 2D, Smart Oblique and corridor
     routes the way Pilot 2 lays them out, so time, distance and photos match Pilot 2, with
