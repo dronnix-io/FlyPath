@@ -297,9 +297,8 @@ email=salar@dronnix.com
 
 about=FlyPath is a QGIS plugin for planning autonomous drone mapping missions and exporting
     them as native DJI WPML KMZ files, loadable directly in the DJI Fly app.
-    Supported drones: DJI Mini 3 Pro, Mini 4 Pro, Mini 5 Pro (community-verified),
-    plus Air 3, Air 3S, Mavic 3 Classic, Mavic 3 Pro, Mavic 4 Pro and Lito X1 (field-test reports
-    wanted).
+    Supported drones: DJI Mini 4 Pro, Mini 5 Pro and Lito X1 (verified or community-verified),
+    plus Air 3, Air 3S, Mavic 3 Classic, Mavic 3 Pro and Mavic 4 Pro (field-test reports wanted).
     Plan a 2D grid over a survey polygon, an oblique mission that photographs the
     area from four sides with a tilted camera for 3D models, a corridor along a
     centre line for linear features such as roads, pipelines and rivers, an

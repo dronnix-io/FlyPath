@@ -25,7 +25,7 @@ def test_import_preserves_planner():
     app.initQgis()
     canvas = QgsMapCanvas()
     planner = module.FlyPathDialog(SimpleNamespace(mapCanvas=lambda: canvas))
-    mission = {'drone_model': module.registry.get('DJI Mini 3 Pro').website_code,
+    mission = {'drone_model': module.registry.get('DJI Mini 4 Pro').website_code,
                'polygon': [[51, 13], [51, 13.001], [51.001, 13.001], [51.001, 13]],
                'settings': {'altitude': 80, 'direction': 95}}
     def snapshot():
@@ -37,7 +37,15 @@ def test_import_preserves_planner():
                 list(planner._preview_layer_ids), sorted(QgsProject.instance().mapLayers()),
                 canvas.extent().toString())
     try:
+        # Opening a consumer mission from the Enterprise platform applies the
+        # consumer drone's limits, also for the default one (Mini 4 Pro) that
+        # the consumer list already opens on. The saved platform is not touched.
+        with patch.object(module, 'QSettings'):
+            planner.platformEnterpriseRadio.setChecked(True)
+        assert planner.maxWaypointsSpin.maximum() == module._MAX_WAYPOINTS_ENTERPRISE
         planner._apply_website_mission(mission)
+        assert planner.platformConsumerRadio.isChecked()
+        assert planner.maxWaypointsSpin.maximum() == module._MAX_WAYPOINTS_CONSUMER
         planner._website_link = {'id': 17, 'revision': 2}
         planner.sameTakeoffCheck.setChecked(True)
         terrain_flights = [{'waypoints': [(13, 51)], 'heights': [80]}]
@@ -62,6 +70,14 @@ def test_import_preserves_planner():
             else:
                 raise AssertionError('Invalid mission accepted')
             assert snapshot() == before, 'Rejected import mutated the planner'
+        # A drone withdrawn from the list is refused with its reason (issue #49).
+        try:
+            planner._apply_website_mission(dict(mission, drone_model='mini3pro'))
+        except sync_module.FlypathSyncError as exc:
+            assert 'no waypoint missions' in str(exc), exc
+        else:
+            raise AssertionError('Withdrawn drone accepted')
+        assert snapshot() == before, 'Rejected withdrawn drone mutated the planner'
         with patch.object(planner, '_restore_imported_route', side_effect=RuntimeError('test failure')):
             try:
                 planner._apply_website_mission(dict(mission, settings={

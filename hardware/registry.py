@@ -121,12 +121,27 @@ def _load(path=None):
 _DRONES = _load()
 
 
+# Drones the engine still has a profile for but this plugin no longer offers,
+# with the reason shown when a website mission asks for one. Their profiles
+# stay in the engine, so saved results and the website are unaffected.
+WITHDRAWN = {
+    # No Waypoint flight in DJI Fly on this drone (issue #49).
+    'DJI Mini 3 Pro': 'DJI Fly on the Mini 3 Pro has no waypoint missions',
+}
+
+
 def names():
     """Names of drones offered in the UI, in display order.
 
     Excludes drones flagged available=false (kept in the registry but not shown
-    to users yet). Use all_drones()/get() to reach every registered drone."""
-    return [name for name, d in _DRONES.items() if d.available]
+    to users yet) and withdrawn ones. Use all_drones()/get() to reach every
+    registered drone."""
+    return [name for name, d in _DRONES.items() if d.available and name not in WITHDRAWN]
+
+
+def withdrawn_reason(name):
+    """Why this plugin no longer offers a drone, or None if it still does."""
+    return WITHDRAWN.get(name)
 
 
 # Enterprise drones released in this plugin version. The others are listed

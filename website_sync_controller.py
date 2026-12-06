@@ -821,6 +821,11 @@ class WebsiteSyncLifecycleMixin:
                 'follow, and missions planned by the shared engine.')
 
         drone_name = registry.name_for_website_code(mission.get('drone_model'))
+        withdrawn = registry.withdrawn_reason(drone_name)
+        if withdrawn:
+            raise FlypathSyncError(
+                '%s, so FlyPath no longer offers it and this mission cannot be '
+                'opened.' % withdrawn)
         if drone_name is None or drone_name not in registry.names():
             raise FlypathSyncError(
                 'This mission is planned for a drone this plugin does not '

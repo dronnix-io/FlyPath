@@ -2946,7 +2946,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             return
         enterprise = registry.get(name).category == 'enterprise'
         radio = self.platformEnterpriseRadio if enterprise else self.platformConsumerRadio
-        if not radio.isChecked():
+        switched = not radio.isChecked()
+        if switched:
             blocked = self._platformGroup.blockSignals(True)
             for button in (self.platformConsumerRadio, self.platformEnterpriseRadio):
                 button.blockSignals(True)
@@ -2955,7 +2956,12 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 button.blockSignals(False)
             self._platformGroup.blockSignals(blocked)
             self._fill_drone_combo()
+        previous = self.droneModelCombo.currentText()
         self.droneModelCombo.setCurrentText(name)
+        if switched and previous == name:
+            # The new platform's list already opened on this drone, so no
+            # change signal fires: apply its limits (Max Waypoints, speed) here.
+            self._on_drone_changed()
 
     def _on_platform_changed(self, _=None):
         QSettings('FlyPath', 'FlyPath').setValue(

@@ -69,7 +69,7 @@ def test_planning_dialog_state():
         # both save and export until Preview explicitly regenerates it.
         planner.terrainFollowCheck.setChecked(False)
         mission = {
-            'drone_model': 'mini3pro',
+            'drone_model': 'mini4pro',
             'polygon': [[51.01, -114.02], [51.01, -114.015],
                         [51.013, -114.015], [51.013, -114.02]],
             'settings': {

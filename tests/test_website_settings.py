@@ -22,7 +22,7 @@ def test_settings_round_trip():
     canvas = QgsMapCanvas()
     planner = module.FlyPathDialog(SimpleNamespace(mapCanvas=lambda: canvas))
     mission = {
-        'drone_model': 'mini3pro',
+        'drone_model': 'mini4pro',
         'polygon': [[51.01, -114.02], [51.01, -114.015],
                     [51.013, -114.015], [51.013, -114.02]],
         'waypoints': [[51.01, -114.02], [51.013, -114.015]],
@@ -33,7 +33,7 @@ def test_settings_round_trip():
             'split_enabled': False, 'split_count': 2, 'split_max_wp': 70,
         },
     }
-    mission['drone_model'] = module.registry.get('DJI Mini 3 Pro').website_code
+    mission['drone_model'] = module.registry.get('DJI Mini 4 Pro').website_code
     try:
         assert planner.sameTakeoffCheck.isChecked(), 'New local missions share takeoff by default'
         planner._apply_website_mission(mission)

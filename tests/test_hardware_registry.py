@@ -91,6 +91,16 @@ def test_ui_lists_only_available_drones():
     assert all(registry.get(n).available for n in registry.names())
 
 
+def test_mini_3_pro_is_withdrawn():
+    # DJI Fly on the Mini 3 Pro has no waypoint missions (issue #49). Its
+    # engine profile stays registered but the plugin no longer offers it.
+    assert registry.has('DJI Mini 3 Pro')
+    assert 'DJI Mini 3 Pro' not in registry.names()
+    assert 'waypoint' in registry.withdrawn_reason('DJI Mini 3 Pro')
+    assert registry.withdrawn_reason('DJI Mini 4 Pro') is None
+    assert not any(registry.withdrawn_reason(name) for name in registry.names())
+
+
 def test_new_consumer_drones_use_the_shared_mini_enum():
     # Air 3 / Air 3S / Mavic 4 Pro ship selectable, on the assumption that DJI
     # Fly uses a shared consumer enum (68, the value verified on both the Mini 4

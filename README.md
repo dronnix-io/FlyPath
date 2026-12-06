@@ -449,7 +449,6 @@ Not connected yet? The tab explains what an account adds and links to [flypath.i
 
 | Drone | Status |
 |---|---|
-| DJI Mini 3 Pro | Community-verified |
 | DJI Mini 4 Pro | Verified with a mission made on the RC2 |
 | DJI Mini 5 Pro | Community-verified |
 | DJI Air 3 | Field-test reports wanted |
@@ -457,11 +456,11 @@ Not connected yet? The tab explains what an account adds and links to [flypath.i
 | DJI Mavic 3 Classic | Field-test reports wanted |
 | DJI Mavic 3 Pro | Field-test reports wanted |
 | DJI Mavic 4 Pro | Field-test reports wanted |
-| DJI Lito X1 | Field-test reports wanted |
+| DJI Lito X1 | Community-verified (with the DJI RC 2) |
 | DJI Matrice 4E (DJI Pilot 2) | Verified on the DJI RC Plus 2: every mission type, System and Waypoint mode |
 | DJI Matrice 4T, 4D, 4TD, Mavic 3E, 3T, 3M, Matrice 3D, 3TD, 30, 30T | Coming soon |
 
-> The standard DJI Mini 3 has no waypoint missions, so it is not supported. Of the Mavic 3 family the Mavic 3 Classic and Mavic 3 Pro are supported. On the Air 3, Air 3S, Mavic 3 Pro and Mavic 4 Pro, select the wide (main Hasselblad) camera for mapping. The Mavic 3 Classic and Mavic 3 Pro pair with a DJI RC, RC-N1 or RC Pro: use Save to computer if Send to DJI RC does not find the controller.
+> The DJI Mini 3 and Mini 3 Pro have no waypoint missions in DJI Fly, so they are not supported. Of the Mavic 3 family the Mavic 3 Classic and Mavic 3 Pro are supported. On the Air 3, Air 3S, Mavic 3 Pro and Mavic 4 Pro, select the wide (main Hasselblad) camera for mapping. The Mavic 3 Classic and Mavic 3 Pro pair with a DJI RC, RC-N1 or RC Pro: use Save to computer if Send to DJI RC does not find the controller.
 
 If DJI Fly rejects a mission on one of the "reports wanted" drones, please [open an issue](https://github.com/dronnix-io/FlyPath/issues) so we can fix it.
 
@@ -529,7 +528,6 @@ Go to **Plugins > FlyPath > FlyPath**, or click the FlyPath icon in the toolbar.
 - Panorama missions work with DJI Fly drones only. FlyPath takes the photos; stitch them with panorama software.
 - Low-altitude missions (below 30 m for mapping, 10 m for Orbit and Panorama) cannot be saved to flypath.io yet. Export them as a KMZ or send them to the RC.
 - Corridor and 2D missions always look straight down. Mission Breaks go on the centre line's existing vertices.
-- The Mini 3 Pro mission settings are community-verified, not confirmed from a mission made on its controller.
 
 ---
 
