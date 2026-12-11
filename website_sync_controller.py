@@ -917,6 +917,15 @@ class WebsiteSyncLifecycleMixin:
                 index = combo.findData(value)
                 if index >= 0:
                     combo.setCurrentIndex(index)
+        # A multi-sensor drone (Matrice 4T) plans by the chosen sensor's code,
+        # which the saved planning request keeps.
+        sensors = registry.get(drone_name).available_sensors()
+        request = mission.get('planning_request')
+        code = request.get('drone_profile_id') if isinstance(request, dict) else None
+        sensor = next((s for s in sensors if s.code and s.code == code), None)
+        sensor_unknown = len(sensors) > 1 and sensor is None
+        if sensor is not None:
+            self._select_sensor(sensor.name)
         (self.captureFullRadio if capture == 'full'
          else self.captureSemiRadio).setChecked(True)
         if settings.get('flight_path', 'curved') in ('curved', 'straight'):
@@ -1057,7 +1066,11 @@ class WebsiteSyncLifecycleMixin:
         if capture == 'full' and mission.get('waypoints') and not mission.get('planning_result'):
             recovery_note = ('This older Full-auto route has no verified capture '
                              'actions. Choose Regenerate on Map before saving or exporting.')
-        if adjusted:
+        if sensor_unknown:
+            recovery_note =('This saved route does not record which %s sensor it '
+                             'used. Check the Sensor, then choose Regenerate on Map '
+                             'before saving or exporting.' % drone_name)
+        if adjusted or sensor_unknown:
             self._planning.require_regeneration()
             self.previewBtn.setText('Regenerate on Map')
         if orbit:

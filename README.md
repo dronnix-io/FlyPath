@@ -215,13 +215,15 @@ Tick **Enable splitting** under Mission Splitting. FlyPath divides the mission i
 
 ## Enterprise drones (DJI Pilot 2)
 
-FlyPath plans missions for enterprise drones flown with **DJI Pilot 2**. The **DJI Matrice 4E** on the **DJI RC Plus 2** is available now; the other enterprise drones are listed as *Coming soon* in the Drone list.
+FlyPath plans missions for enterprise drones flown with **DJI Pilot 2**. The **DJI Matrice 4E** and **DJI Matrice 4T** on the **DJI RC Plus 2** are available now; the other enterprise drones are listed as *Coming soon* in the Drone list.
 
 ### Choose the platform and mode
 
 Under Mission Setup, set **Platform** to **Enterprise** and pick the drone. Next to it, **Mode** chooses how Pilot 2 flies the mission:
 
 ![The FlyPath panel with Platform set to Enterprise, the Matrice 4E selected and Mode set to System](docs/images/enterprise_platform_mode.png)
+
+On the **Matrice 4T**, **Sensor** chooses the camera: **Wide**, **IR** (thermal) or **Wide + IR**. It sets the GSD, the line spacing, the top speed and the photos Pilot 2 saves. Wide + IR plans by the thermal camera, which sees less, so both keep their overlap. The thermal camera's optics are estimates, so IR flight time and photo counts may differ a little from Pilot 2.
 
 | Mode | What Pilot 2 does | Mission types |
 |---|---|---|
@@ -458,7 +460,8 @@ Not connected yet? The tab explains what an account adds and links to [flypath.i
 | DJI Mavic 4 Pro | Field-test reports wanted |
 | DJI Lito X1 | Community-verified (with the DJI RC 2) |
 | DJI Matrice 4E (DJI Pilot 2) | Verified on the DJI RC Plus 2: every mission type, System and Waypoint mode |
-| DJI Matrice 4T, 4D, 4TD, Mavic 3E, 3T, 3M, Matrice 3D, 3TD, 30, 30T | Coming soon |
+| DJI Matrice 4T (DJI Pilot 2) | Codes checked against native Pilot 2 missions on the DJI RC Plus 2; field-test reports wanted |
+| DJI Matrice 4D, 4TD, Mavic 3E, 3T, 3M, Matrice 3D, 3TD, 30, 30T | Coming soon |
 
 > The DJI Mini 3 and Mini 3 Pro have no waypoint missions in DJI Fly, so they are not supported. Of the Mavic 3 family the Mavic 3 Classic and Mavic 3 Pro are supported. On the Air 3, Air 3S, Mavic 3 Pro and Mavic 4 Pro, select the wide (main Hasselblad) camera for mapping. The Mavic 3 Classic and Mavic 3 Pro pair with a DJI RC, RC-N1 or RC Pro: use Save to computer if Send to DJI RC does not find the controller.
 

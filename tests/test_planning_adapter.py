@@ -219,15 +219,17 @@ def test_oblique_combined_passes_round_trip_through_the_website():
         validate_mission(changed)
 
 
-def _system_mission(style):
-    """A DJI Pilot 2 System mission as the plugin sends it to flypath.io."""
+def _system_mission(style, drone='matrice4e', profile=None, speed=8):
+    """A DJI Pilot 2 System mission as the plugin sends it to flypath.io.
+    `profile` is the code it plans with: a sensor's own code for a
+    multi-sensor drone (matrice4t-ir), else the drone's."""
     exterior = [(p['longitude_deg'], p['latitude_deg']) for p in AREA['exterior']]
-    common = dict(drone_profile_id='matrice4e', altitude_m=80, speed_m_s=8,
+    common = dict(drone_profile_id=profile or drone, altitude_m=80, speed_m_s=speed,
                   side_overlap_ratio=.7, front_overlap_ratio=.8, shoot_type='distance',
                   finish_action='Return to Home')
     settings = {
         'mapping_style': style, 'capture_mode': 'semi', 'flight_path': 'curved',
-        'finish_action': 'goHome', 'rc_lost_action': 'goBack', 'altitude': 80, 'speed': 8,
+        'finish_action': 'goHome', 'rc_lost_action': 'goBack', 'altitude': 80, 'speed': speed,
         'side_overlap': 70, 'front_overlap': 80, 'terrain_follow': False,
         'takeoff_reference': 'per_flight', 'split_count': 1, 'split_enabled': False,
         'auto_direction': False, 'reverse_route': True, 'split_max_wp': 500,
@@ -247,8 +249,27 @@ def _system_mission(style):
             reverse_route=True, **common)
         settings.update(direction=20.0, margin=5.0, cross_hatch=False)
         polygon = [[lat, lon] for lon, lat in exterior]
-    return {'drone_model': 'matrice4e', 'polygon': polygon, 'settings': settings,
+    return {'drone_model': drone, 'polygon': polygon, 'settings': settings,
             'planning_request': planned, 'planning_result': planning_adapter.plan(planned)}
+
+
+@pytest.mark.parametrize('profile', ['matrice4t-wide', 'matrice4t-ir', 'matrice4t-wide-ir'])
+@pytest.mark.parametrize('style', ['2d', 'corridor'])
+def test_matrice_4t_routes_plan_and_reopen_by_their_sensor(style, profile):
+    # A Matrice 4T mission is saved as drone matrice4t, planned by the chosen
+    # sensor's own code; reopening it from flypath.io must accept that code.
+    mission = _system_mission(style, drone='matrice4t', profile=profile, speed=6)
+    assert mission['planning_result']['drone_profile_id'] == profile
+    supported, _flights = planning_adapter.validate_mission_provenance(mission)
+    assert supported
+
+
+@pytest.mark.parametrize('drone, profile', [
+    ('matrice4t', 'matrice4e'), ('matrice4e', 'matrice4t-ir'), ('mavic3m', 'matrice4t-ir')])
+def test_a_saved_route_for_another_drone_is_refused(drone, profile):
+    mission = _system_mission('2d', drone=drone, profile=profile, speed=6)
+    with pytest.raises(ValueError):
+        planning_adapter.validate_mission_provenance(mission)
 
 
 @pytest.mark.parametrize('style', ['2d', 'corridor'])

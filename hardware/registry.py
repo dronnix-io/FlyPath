@@ -146,7 +146,7 @@ def withdrawn_reason(name):
 
 # Enterprise drones released in this plugin version. The others are listed
 # as Coming soon and cannot be chosen; their profiles stay in the engine.
-RELEASED_ENTERPRISE = ('DJI Matrice 4E',)
+RELEASED_ENTERPRISE = ('DJI Matrice 4E', 'DJI Matrice 4T')
 
 
 def coming_soon(name):

@@ -175,10 +175,11 @@ if __name__ == '__main__':
     sys.exit(1 if failed else 0)
 
 
-def test_only_the_matrice_4e_is_released_among_enterprise_drones():
+def test_only_the_matrice_4e_and_4t_are_released_among_enterprise_drones():
     enterprise = [name for name in registry.names() if registry.get(name).category == 'enterprise']
-    assert 'DJI Matrice 4E' in enterprise and len(enterprise) > 1
-    assert [name for name in enterprise if not registry.coming_soon(name)] == ['DJI Matrice 4E']
+    assert 'DJI Matrice 4E' in enterprise and len(enterprise) > 2
+    assert [name for name in enterprise if not registry.coming_soon(name)] == [
+        'DJI Matrice 4E', 'DJI Matrice 4T']
     # Consumer drones are all released; unknown names are not "coming soon".
     assert not any(registry.coming_soon(name) for name in registry.names()
                    if registry.get(name).category == 'consumer')
