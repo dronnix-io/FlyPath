@@ -15,7 +15,7 @@ from .flypath_engine.enterprise import (
     DIRECTION_CONVENTION as DJI_DIRECTION_CONVENTION, plan_enterprise_area, plan_enterprise_oblique,
     plan_enterprise_strip,
 )
-from .flypath_engine.profiles import PROFILE_VERSION, drone_profile
+from .flypath_engine.profiles import PROFILE_VERSION, drone_profile, load_drone_profiles
 from .flypath_engine.flight_accounting import REPLAY_ENGINE_VERSIONS
 from .terrain import heights_above_takeoff
 
@@ -23,8 +23,8 @@ from .terrain import heights_above_takeoff
 PlanningError = _PlanningError
 # Saved Fast oblique results use their original engine geometry during validation.
 SUPPORTED_ENGINE_VERSIONS = ('0.4.0', '1.0.0', '1.1.0', '1.2.0', '1.3.0', '1.4.0', '1.4.1', '2.0.0',
-                             '2.1.0', '2.2.0', '2.3.0', '2.4.0')
-CONTRACT_2_ENGINE_VERSIONS = ('2.0.0', '2.1.0', '2.2.0', '2.3.0', '2.4.0')   # the releases that plan contract 2
+                             '2.1.0', '2.2.0', '2.3.0', '2.4.0', '2.4.1')
+CONTRACT_2_ENGINE_VERSIONS = ('2.0.0', '2.1.0', '2.2.0', '2.3.0', '2.4.0', '2.4.1')   # the releases that plan contract 2
 SUPPORTED_CONTRACT_VERSIONS = (1, CONTRACT_VERSION)
 ORBIT_MIN_ENGINE_VERSION = (1, 2, 0)   # the first engine release with plan_orbit
 ORBIT_RINGS_MIN_ENGINE_VERSION = (1, 3, 0)
@@ -543,6 +543,21 @@ def _waypoint_cap(profile_code):
         return 200
 
 
+def _saved_profile_id(mission, request):
+    """The profile a saved request planned with, when it belongs to the
+    mission's drone: the drone's own code, or the code of one of its sensors
+    (a Matrice 4T IR route plans as 'matrice4t-ir'). Anything else returns
+    the drone code, so a request for another drone is still refused."""
+    model = mission.get('drone_model')
+    profile = request.get('drone_profile_id')
+    for entry in load_drone_profiles().values():
+        if entry.get('website_code') == model:
+            if profile in {sensor.get('code') for sensor in entry.get('sensors', ())}:
+                return profile
+            break
+    return model
+
+
 def validate_mission_provenance(mission):
     """Validate a saved plan once and return its compatibility and flights."""
     result = mission.get('planning_result')
@@ -576,7 +591,7 @@ def validate_mission_provenance(mission):
         expected = {
             'operation': 'plan_corridor',
             'mapping_style': 'corridor',
-            'drone_profile_id': mission.get('drone_model'),
+            'drone_profile_id': _saved_profile_id(mission, request),
             'width_m': settings.get('corridor_width'),
             'altitude_m': settings.get('altitude'),
             'speed_m_s': settings.get('speed'),
@@ -623,7 +638,7 @@ def validate_mission_provenance(mission):
         expected = {
             'operation': 'plan_panorama',
             'mapping_style': 'panorama',
-            'drone_profile_id': mission.get('drone_model'),
+            'drone_profile_id': _saved_profile_id(mission, request),
             'altitude_m': settings.get('altitude'),
             'speed_m_s': settings.get('speed'),
             'turn_style': settings.get('flight_path', 'curved'),
@@ -673,7 +688,7 @@ def validate_mission_provenance(mission):
         expected = {
             'operation': 'plan_orbit',
             'mapping_style': 'orbit',
-            'drone_profile_id': mission.get('drone_model'),
+            'drone_profile_id': _saved_profile_id(mission, request),
             'centre': dict(zip(('latitude_deg', 'longitude_deg'),
                                (mission.get('polygon') or [[None, None]])[0])),
             'speed_m_s': settings.get('speed'),
@@ -711,7 +726,7 @@ def validate_mission_provenance(mission):
     else:
         expected = {
             'mapping_style': settings.get('mapping_style', '2d'),
-            'drone_profile_id': mission.get('drone_model'),
+            'drone_profile_id': _saved_profile_id(mission, request),
             'altitude_m': settings.get('altitude'),
             'speed_m_s': settings.get('speed'),
             'side_overlap_ratio': _ratio(settings.get('side_overlap')),
@@ -797,7 +812,7 @@ def _validate_system_request(mission, request, settings):
     expected = {
         'operation': ENTERPRISE_SYSTEM_OPERATIONS[style],
         'mapping_style': style,
-        'drone_profile_id': mission.get('drone_model'),
+        'drone_profile_id': _saved_profile_id(mission, request),
         'altitude_m': settings.get('altitude'),
         'speed_m_s': settings.get('speed'),
         'side_overlap_ratio': _ratio(settings.get('side_overlap')),

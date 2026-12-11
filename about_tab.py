@@ -53,7 +53,7 @@ AVAILABLE = (
 )
 
 COMING = (
-    '<b>More enterprise drones</b>: Matrice 4T, 4D and 4TD, Matrice 3D and '
+    '<b>More enterprise drones</b>: Matrice 4D and 4TD, Matrice 3D and '
     '3TD, Matrice 30 and 30T, and Mavic 3E, 3T and 3 Multispectral.',
     '<b>Cloud 2D maps and 3D models</b> on FlyPath.io, for the missions you have flown.',
     '<b>Large survey area splitting</b>.',

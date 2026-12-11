@@ -3013,6 +3013,17 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._apply_speed_range()
         self._on_param_changed()
 
+    def _select_sensor(self, name):
+        """Choose a sensor by its label. False when the drone has no such
+        sensor button (a single-camera drone, or an unknown label)."""
+        button = next((b for b in self._sensorButtons if b.text() == name), None)
+        if button is None:
+            return False
+        if not button.isChecked():
+            button.setChecked(True)
+            self._on_sensor_changed()
+        return True
+
     def _altitude_mode(self):
         """Pilot 2 altitude mode of an enterprise System area route (2D or Smart
         Oblique): 'alt' (above takeoff) or 'agl' (terrain follow); 'alt' for

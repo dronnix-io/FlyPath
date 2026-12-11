@@ -135,6 +135,11 @@ def test_multi_sensor_enterprise_drones():
     assert m4t.camera is m4t.sensors[0]
     ir = m4t.sensor_by_name('IR')
     assert (ir.image_format, ir.payload_enum, ir.payload_sub_enum) == ('ir', 89, 2)
+    # Pilot 2 lays a route out by the payload sub code: Wide must say 0, or a
+    # rebuild in Pilot 2 uses the thermal footprint.
+    wide = m4t.sensor_by_name('Wide')
+    assert (wide.image_format, wide.payload_enum, wide.payload_sub_enum) == ('visable', 89, 0)
+    assert m4t.sensor_by_name('Wide + IR').payload_sub_enum == 2
     assert ir.max_speed_ms == 7.2
     # The engine plans each sensor by its own profile code.
     assert m4t.profile_code('IR') == 'matrice4t-ir'
@@ -175,10 +180,11 @@ if __name__ == '__main__':
     sys.exit(1 if failed else 0)
 
 
-def test_only_the_matrice_4e_is_released_among_enterprise_drones():
+def test_only_the_matrice_4e_and_4t_are_released_among_enterprise_drones():
     enterprise = [name for name in registry.names() if registry.get(name).category == 'enterprise']
-    assert 'DJI Matrice 4E' in enterprise and len(enterprise) > 1
-    assert [name for name in enterprise if not registry.coming_soon(name)] == ['DJI Matrice 4E']
+    assert 'DJI Matrice 4E' in enterprise and len(enterprise) > 2
+    assert [name for name in enterprise if not registry.coming_soon(name)] == [
+        'DJI Matrice 4E', 'DJI Matrice 4T']
     # Consumer drones are all released; unknown names are not "coming soon".
     assert not any(registry.coming_soon(name) for name in registry.names()
                    if registry.get(name).category == 'consumer')
