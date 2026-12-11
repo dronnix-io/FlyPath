@@ -55,6 +55,14 @@ def test_matrice_4t_plans_and_reopens_with_its_sensor():
             planner.droneModelCombo.setCurrentIndex(index)
             assert [b.text() for b in planner._sensorButtons] == ['Wide', 'IR', 'Wide + IR']
             assert planner._sensorRow.isVisibleTo(planner)
+            # Pilot 2 maps the Wide camera with 12 MP photos: 3.56 cm/px at
+            # 100 m, coarser than the Matrice 4E's 2.69.
+            planner.altitudeSpin.setValue(100)
+            assert planner._select_sensor('Wide')
+            assert round(planner.gsdSpin.value(), 2) == 3.56
+            planner.droneModelCombo.setCurrentText('DJI Matrice 4E')
+            assert round(planner.gsdSpin.value(), 2) == 2.69
+            planner.droneModelCombo.setCurrentIndex(index)
             planner.missionTypeCombo.setCurrentText('2D Mapping')
             planner._set_survey_polygon(QgsGeometry.fromWkt(AREA_WKT),
                                         QgsCoordinateReferenceSystem('EPSG:4326'))
