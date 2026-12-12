@@ -301,9 +301,17 @@ class WebsiteSyncLifecycleMixin:
                 % {'oblique': 'Oblique Mapping', 'orbit': 'Orbit',
                    'panorama': 'Panorama'}[kind])
         drone = registry.get(self.droneModelCombo.currentText())
-        if kind in ('oblique', 'panorama') and drone.category != 'consumer':
-            raise FlypathSyncError('%s website missions require a DJI Fly consumer drone.'
-                                   % kind.capitalize())
+        if kind == 'oblique' and self._enterprise_system():
+            if self._altitude_mode() != 'alt':
+                raise FlypathSyncError('Smart Oblique sync requires altitude above takeoff. '
+                                       'Export terrain-following missions locally.')
+            if self._selected_drone().profile_code() != drone.profile_code():
+                raise FlypathSyncError('Smart Oblique sync requires the default camera. '
+                                       'Export this sensor locally or select the default camera and regenerate.')
+        elif kind == 'oblique' and drone.category == 'enterprise':
+            raise FlypathSyncError('Switch to Pilot 2 System mode and regenerate to sync Smart Oblique.')
+        elif kind == 'panorama' and drone.category != 'consumer':
+            raise FlypathSyncError('Panorama website missions require a DJI Fly consumer drone.')
         if not drone.website_code:
             raise FlypathSyncError(
                 '%s is not one of the drones flypath.io offers, so this mission '
@@ -435,7 +443,9 @@ class WebsiteSyncLifecycleMixin:
             settings['direction'] = round(self.directionSpin.value() % 180.0, 1)
             settings['margin'] = round(self.marginSpin.value(), 1)
             settings['cross_hatch'] = bool(self.crossHatchCheck.isChecked())
-        if kind == 'oblique':
+        if kind == 'oblique' and self._enterprise_system():
+            settings.update(oblique_pitch=self.obliquePitchSpin.value(), cross_hatch=False)
+        elif kind == 'oblique':
             settings.update(oblique_pattern='fast' if self.obliqueFastRadio.isChecked() else 'full',
                             oblique_pitch=self.obliquePitchSpin.value(),
                             oblique_nadir=self.obliqueNadirCheck.isChecked(),
@@ -453,7 +463,7 @@ class WebsiteSyncLifecycleMixin:
                 # DJI Pilot 2 lays out the route: its altitude and photo modes
                 # and front overlap are the pilot's settings.
                 settings.update(altitude_mode=self._altitude_mode(),
-                                shoot_type=self._photo_mode(),
+                                shoot_type='time' if kind == 'oblique' else self._photo_mode(),
                                 front_overlap=self.frontOverlapSpin.value())
         if self.terrainFollowCheck.isChecked() and kind != 'panorama':
             settings['terrain_tolerance'] = round(self.terrainToleranceSpin.value(), 1)
@@ -834,8 +844,11 @@ class WebsiteSyncLifecycleMixin:
             raise FlypathSyncError(
                 '%s support is coming in a later FlyPath version, so this mission '
                 'cannot be opened yet.' % drone_name)
-        if style in ('orbit', 'oblique', 'panorama') and registry.get(drone_name).category != 'consumer':
-            raise FlypathSyncError('Orbit, oblique and panorama missions need a DJI Fly drone.')
+        enterprise = registry.get(drone_name).category == 'enterprise'
+        if style == 'oblique' and enterprise != (settings.get('enterprise_mode') == 'system'):
+            raise FlypathSyncError('Smart Oblique needs an enterprise aircraft in Pilot 2 System mode.')
+        if style in ('orbit', 'panorama') and enterprise:
+            raise FlypathSyncError('Orbit and panorama missions need a DJI Fly drone.')
 
         capture = settings.get('capture_mode', 'semi')
         if capture not in ('semi', 'full'):
@@ -898,7 +911,7 @@ class WebsiteSyncLifecycleMixin:
             (self.panoramaAreaRadio if settings.get('panorama_layout', 'points') == 'area'
              else self.panoramaPointsRadio).setChecked(True)
         self._terrain_flights = None
-        if style == 'oblique':
+        if style == 'oblique' and settings.get('enterprise_mode') != 'system':
             (self.obliqueFastRadio if settings['oblique_pattern'] == 'fast'
              else self.obliqueFullRadio).setChecked(True)
             self.obliqueNadirCheck.setChecked(settings['oblique_nadir'])
@@ -923,6 +936,9 @@ class WebsiteSyncLifecycleMixin:
         request = mission.get('planning_request')
         code = request.get('drone_profile_id') if isinstance(request, dict) else None
         sensor = next((s for s in sensors if s.code and s.code == code), None)
+        if code == mission.get('drone_model') and sensors:
+            # The aircraft profile itself describes the default camera.
+            sensor = sensors[0]
         sensor_unknown = len(sensors) > 1 and sensor is None
         if sensor is not None:
             self._select_sensor(sensor.name)

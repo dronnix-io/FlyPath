@@ -240,6 +240,75 @@ def _test_oblique_mapping():
         app.processEvents()
 
 
+def test_smart_oblique_sync_restores_pilot_views_and_pitch():
+    try:
+        from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry
+        from qgis.gui import QgsMapCanvas
+    except ImportError as exc:
+        raise unittest.SkipTest('Requires a configured QGIS Python runtime') from exc
+    package = Path(__file__).resolve().parents[1].name
+    dialog = importlib.import_module(package + '.flypath_dialog')
+    sync = importlib.import_module(package + '.flypath_sync')
+    app = QgsApplication.instance() or QgsApplication([], False)
+    app.initQgis()
+    with _KeepUserSettings():
+        canvas = QgsMapCanvas()
+        planner = dialog.FlyPathDialog(SimpleNamespace(mapCanvas=lambda: canvas))
+        try:
+            planner._select_drone('DJI Matrice 4T')
+            planner.entSystemRadio.setChecked(True)
+            planner._select_sensor('Wide')
+            planner.photoModeCombo.setCurrentIndex(planner.photoModeCombo.findData('distance'))
+            planner.missionTypeCombo.setCurrentText('Oblique Mapping')
+            planner.altitudeModeCombo.setCurrentIndex(planner.altitudeModeCombo.findData('alt'))
+            planner.altitudeSpin.setValue(80)
+            planner.speedSpin.setValue(6)
+            planner.obliquePitchSpin.setValue(-60)
+            planner._set_survey_polygon(QgsGeometry.fromWkt(AREA_WKT),
+                                        QgsCoordinateReferenceSystem('EPSG:4326'))
+            planner._on_preview()
+            mission = planner._website_payload('Smart Oblique')
+            sync.validate_mission(mission)
+            settings = mission['settings']
+            assert settings['oblique_pitch'] == -60
+            assert settings['shoot_type'] == 'time'
+            assert not {'oblique_nadir', 'oblique_pattern', 'oblique_combine_passes'} & settings.keys()
+            assert mission['planning_request']['operation'] == 'plan_enterprise_oblique'
+            views = deepcopy(planner._dji_route()['oblique_points'])
+            planner._select_sensor('IR')
+            with unittest.TestCase().assertRaisesRegex(sync.FlypathSyncError, 'default camera'):
+                planner._website_payload('IR')
+            planner._select_drone('DJI Mini 4 Pro')
+            planner.missionTypeCombo.setCurrentText('2D Mapping')
+            adjusted, note = planner._apply_website_mission(mission)
+            assert not adjusted and not note
+            assert planner._enterprise_system() and planner._mission_kind() == 'oblique'
+            assert planner._sensor_name() == 'Wide'
+            assert planner.obliquePitchSpin.value() == -60
+            assert planner._dji_route()['oblique_points'] == views
+            assert planner._planning.export_issue() is None
+            again = planner._website_payload('Reopened')
+            for key in ('planning_result', 'planning_request', 'waypoints'):
+                assert again[key] == mission[key]
+
+            # A website-generated plan can name the aircraft's default profile.
+            request = mission['planning_request']
+            request['drone_profile_id'] = mission['drone_model']
+            mission['planning_result'] = dialog.planning_adapter.plan(request)
+            planner._select_sensor('IR')
+            adjusted, note = planner._apply_website_mission(mission)
+            assert not adjusted and not note
+            assert planner._sensor_name() == 'Wide'
+            assert planner._planning.export_issue() is None
+            planner.altitudeModeCombo.setCurrentIndex(planner.altitudeModeCombo.findData('agl'))
+            with unittest.TestCase().assertRaisesRegex(sync.FlypathSyncError, 'altitude above takeoff'):
+                planner._website_payload('Terrain')
+        finally:
+            planner.close()
+            canvas.close()
+            app.processEvents()
+
+
 class _Flat:
     """Level ground at 1,000 m."""
 
