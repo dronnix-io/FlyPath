@@ -280,6 +280,8 @@ def validate_mission(mission):
         if 'oblique_combine_passes' in settings and settings.get('mapping_style') != 'oblique':
             raise ValueError()
         system = settings.get('enterprise_mode') == 'system'
+        if settings.get('enterprise_mode') == 'waypoint' and settings.get('capture_mode') != 'full':
+            raise ValueError()
         if ('altitude_mode' in settings or 'shoot_type' in settings) and not system:
             raise ValueError()
         if system and settings.get('mapping_style', '2d') not in ('2d', 'corridor', 'oblique'):

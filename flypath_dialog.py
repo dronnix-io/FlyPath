@@ -3455,7 +3455,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         return flights
 
     def _point_terrain_flights(self, result):
-        """With terrain follow on, each orbit or panorama flight's waypoints and
+        """With terrain follow on, each 2D Waypoint, orbit or panorama flight's waypoints and
         their heights above its takeoff point, or None when off.
 
         Each orbit waypoint keeps its altitude above the ground below it, as
@@ -3469,7 +3469,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         straight line between its points. Takeoff is at each flight's first
         waypoint, or the mission's first with Same takeoff for all splits. On
         an elevation failure export is blocked and the pilot is warned once."""
-        if (result.get('operation') not in ('plan_orbit', 'plan_panorama')
+        if (result.get('operation', 'plan_2d') not in ('plan_orbit', 'plan_panorama', 'plan_2d')
                 or not self.terrainFollowCheck.isChecked()):
             self._terrain_failed = False
             return None
@@ -3477,7 +3477,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         points = [(row['position']['longitude_deg'], row['position']['latitude_deg'])
                   for row in rows]
         places = points
-        if result['operation'] == 'plan_panorama':
+        if result.get('operation') == 'plan_panorama':
             centres = [(point['centre']['longitude_deg'], point['centre']['latitude_deg'])
                        for point in result['panorama']['points']]
             places = [centres[row['point_index']] for row in rows]
@@ -3494,6 +3494,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 start, end = flight['route_start_waypoint_index'], flight['route_end_waypoint_index']
                 base = elevations[0] if self.sameTakeoffCheck.isChecked() else elevations[start]
                 flights.append({'waypoints': points[start:end + 1],
+                                'ground': elevations[start:end + 1],
                                 'heights': heights_above_takeoff(
                                     elevations[start:end + 1], altitudes[start:end + 1], base=base)})
             self._terrain_failed = False
@@ -4076,7 +4077,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
     def _uses_shared_planning(self):
         kind = self._mission_kind()
-        return kind in ('corridor', 'orbit', 'oblique', 'panorama') or (kind == '2d' and not self.terrainFollowCheck.isChecked())
+        return kind in ('corridor', 'orbit', 'oblique', 'panorama') or (
+            kind == '2d' and (self._is_enterprise() or not self.terrainFollowCheck.isChecked()))
 
     def _planning_request_from_ui(self):
         if self._mission_kind() == 'orbit':
@@ -4370,7 +4372,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                                                 'plan_enterprise_strip')
                     and self._altitude_mode() == 'agl')
                 else self._oblique_terrain_flights(result) if kind == 'oblique'
-                else self._point_terrain_flights(result) if kind in ('orbit', 'panorama')
+                else self._point_terrain_flights(result) if kind in ('orbit', 'panorama', '2d')
                 else self._terrain_flights if kind == 'corridor'
                 else None)
             if kind == 'corridor':
@@ -4842,10 +4844,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._show_corridor_band()   # keep the overlay in sync with the buffer
 
     def _terrain_preview_heights(self):
-        """Each oblique, orbit or panorama flight's terrain heights for the
+        """Each flight's terrain heights for the
         preview, or None."""
-        terrain = (self._terrain_flights
-                   if self._mission_kind() in ('corridor', 'oblique', 'orbit', 'panorama') else None)
+        terrain = self._terrain_flights if not self._enterprise_system() or self._mission_kind() != '2d' else None
         if not terrain or len(terrain) != len(self._missions):
             return None
         return [plan['heights'] for plan in terrain]
@@ -5458,10 +5459,10 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 self._planning.request, self._planning.result,
                 legacy_waypoints=[[lat, lon] for lon, lat in self._waypoints])
             terrain = (self._terrain_flights
-                       if self._mission_kind() in ('corridor', 'oblique') else None)
+                       if self._mission_kind() in ('2d', 'corridor', 'oblique') else None)
             missions_h = [(terrain[index]['waypoints'] if terrain else flight['waypoints'],
-                           terrain[index]['heights'] if terrain and self._mission_kind() == 'corridor' else None,
-                           terrain[index]['ground'] if terrain and self._mission_kind() == 'corridor' else None)
+                           terrain[index]['heights'] if terrain and self._mission_kind() in ('2d', 'corridor') else None,
+                           terrain[index]['ground'] if terrain and self._mission_kind() in ('2d', 'corridor') else None)
                           for index, flight in enumerate(consumed)]
             flight_actions = [flight['actions'] for flight in consumed]
             if terrain and self._mission_kind() == 'oblique':

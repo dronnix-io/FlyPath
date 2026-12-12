@@ -749,7 +749,8 @@ def validate_mission_provenance(mission):
             'finish_action': WEBSITE_FINISH_ACTIONS.get(finish_action),
             'cross_hatch': bool(settings.get('cross_hatch')),
             'reverse_route': bool(settings.get('reverse_route')),
-            'terrain_follow': bool(settings.get('terrain_follow')),
+            # Waypoint 2D samples the flown photo positions after planning.
+            'terrain_follow': bool(settings.get('terrain_follow')) and settings.get('enterprise_mode') != 'waypoint',
         }
         if oblique:
             if settings.get('terrain_follow') or settings.get('cross_hatch'):

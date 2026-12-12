@@ -316,6 +316,27 @@ def test_smart_oblique_sync_restores_pilot_views_and_pitch():
                 planner._apply_website_mission(terrain)
                 assert planner._terrain_flights[0]['ground'][0] == 125
                 assert planner._planning.export_issue() is None
+
+            # Waypoint mode keeps the engine's full-auto route and samples
+            # terrain locally at the planned photo positions.
+            planner.entWaypointRadio.setChecked(True)
+            planner.missionTypeCombo.setCurrentText('2D Mapping')
+            planner._set_survey_polygon(QgsGeometry.fromWkt(AREA_WKT),
+                                        QgsCoordinateReferenceSystem('EPSG:4326'))
+            with patch.object(planner._terrain, 'sample', return_value=125.0):
+                planner.terrainFollowCheck.setChecked(True)
+                planner._on_preview()
+                waypoint = planner._website_payload('Waypoint')
+                sync.validate_mission(waypoint)
+                assert waypoint['settings']['enterprise_mode'] == 'waypoint'
+                assert waypoint['settings']['capture_mode'] == 'full'
+                assert 'shoot_type' not in waypoint['settings']
+                assert waypoint['planning_request']['operation'] == 'plan_2d'
+                planner.entSystemRadio.setChecked(True)
+                planner._apply_website_mission(waypoint)
+                assert planner._enterprise_mode() == 'waypoint'
+                assert planner._terrain_flights[0]['ground'][0] == 125
+                assert planner._planning.export_issue() is None
         finally:
             planner.close()
             canvas.close()
