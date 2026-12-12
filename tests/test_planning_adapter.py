@@ -265,6 +265,12 @@ def test_matrice_4t_routes_plan_and_reopen_by_their_sensor(style, profile):
     # sensor's own code; reopening it from flypath.io must accept that code.
     mission = _system_mission(style, drone='matrice4t', profile=profile, speed=6)
     assert mission['planning_result']['drone_profile_id'] == profile
+    mission['settings']['sensor_code'] = profile
+    for wrong in ('matrice4t-wide' if profile != 'matrice4t-wide' else 'matrice4t-ir', 'mini4pro', None):
+        invalid = deepcopy(mission)
+        invalid['settings']['sensor_code'] = wrong
+        with pytest.raises(ValueError, match='sensor'):
+            planning_adapter.validate_mission_provenance(invalid)
     supported, _flights = planning_adapter.validate_mission_provenance(mission)
     assert supported
 

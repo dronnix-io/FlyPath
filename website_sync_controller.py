@@ -305,9 +305,6 @@ class WebsiteSyncLifecycleMixin:
             if self._altitude_mode() != 'alt':
                 raise FlypathSyncError('Smart Oblique sync requires altitude above takeoff. '
                                        'Export terrain-following missions locally.')
-            if self._selected_drone().profile_code() != drone.profile_code():
-                raise FlypathSyncError('Smart Oblique sync requires the default camera. '
-                                       'Export this sensor locally or select the default camera and regenerate.')
         elif kind == 'oblique' and drone.category == 'enterprise':
             raise FlypathSyncError('Switch to Pilot 2 System mode and regenerate to sync Smart Oblique.')
         elif kind == 'panorama' and drone.category != 'consumer':
@@ -459,6 +456,8 @@ class WebsiteSyncLifecycleMixin:
             settings['front_overlap'] = self.frontOverlapSpin.value()
         if self._is_enterprise():
             settings['enterprise_mode'] = self._enterprise_mode()
+            if len(registry.get(self.droneModelCombo.currentText()).available_sensors()) > 1:
+                settings['sensor_code'] = self._selected_drone().profile_code()
             if self._enterprise_system():
                 # DJI Pilot 2 lays out the route: its altitude and photo modes
                 # and front overlap are the pilot's settings.
@@ -935,6 +934,7 @@ class WebsiteSyncLifecycleMixin:
         sensors = registry.get(drone_name).available_sensors()
         request = mission.get('planning_request')
         code = request.get('drone_profile_id') if isinstance(request, dict) else None
+        code = settings.get('sensor_code', code)
         sensor = next((s for s in sensors if s.code and s.code == code), None)
         if code == mission.get('drone_model') and sensors:
             # The aircraft profile itself describes the default camera.

@@ -276,8 +276,13 @@ def test_smart_oblique_sync_restores_pilot_views_and_pitch():
             assert mission['planning_request']['operation'] == 'plan_enterprise_oblique'
             views = deepcopy(planner._dji_route()['oblique_points'])
             planner._select_sensor('IR')
-            with unittest.TestCase().assertRaisesRegex(sync.FlypathSyncError, 'default camera'):
-                planner._website_payload('IR')
+            planner._on_preview()
+            thermal = planner._website_payload('IR')
+            assert thermal['settings']['sensor_code'] == 'matrice4t-ir'
+            assert thermal['planning_request']['drone_profile_id'] == 'matrice4t-ir'
+            planner._select_sensor('Wide')
+            planner._apply_website_mission(thermal)
+            assert planner._sensor_name() == 'IR'
             planner._select_drone('DJI Mini 4 Pro')
             planner.missionTypeCombo.setCurrentText('2D Mapping')
             adjusted, note = planner._apply_website_mission(mission)

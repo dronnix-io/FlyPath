@@ -78,6 +78,7 @@ def test_matrice_4t_plans_and_reopens_with_its_sensor():
                     payload = planner._website_payload('M4T %s' % sensor)
                     sync.validate_mission(payload)
                     assert payload['drone_model'] == 'matrice4t'
+                    assert payload['settings']['sensor_code'] == codes[sensor]
                     # Opened again while the panel shows another sensor.
                     planner._select_sensor('Wide')
                     planner._apply_website_mission(payload)
@@ -92,6 +93,7 @@ def test_matrice_4t_plans_and_reopens_with_its_sensor():
             planner._on_preview()
             payload = planner._website_payload('M4T no sensor')
             payload = dict(payload, planning_request=None, planning_result=None)
+            del payload['settings']['sensor_code']
             _adjusted, note = planner._apply_website_mission(payload)
             assert 'sensor' in note
             assert planner._planning.export_issue() == 'regeneration_required'

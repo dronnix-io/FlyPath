@@ -561,10 +561,21 @@ def _saved_profile_id(mission, request):
 def validate_mission_provenance(mission):
     """Validate a saved plan once and return its compatibility and flights."""
     result = mission.get('planning_result')
-    if not result:
-        return None
     request = mission.get('planning_request')
     settings = mission.get('settings') or {}
+    if 'sensor_code' in settings:
+        model = mission.get('drone_model')
+        sensors = next((entry.get('sensors', ()) for entry in load_drone_profiles().values()
+                        if entry.get('website_code') == model), ())
+        code = settings['sensor_code']
+        if not isinstance(code, str) or not any(sensor.get('code') == code for sensor in sensors):
+            raise ValueError('This sensor does not belong to the selected aircraft.')
+        if isinstance(request, dict) and request:
+            planned = request.get('drone_profile_id')
+            if planned != code and not (planned == model and sensors[0]['code'] == code):
+                raise ValueError('The saved sensor does not match the planned route.')
+    if not result:
+        return None
     # The website may omit fixed defaults; its waypoint limit can vary by policy.
     split_request = request.get('split') if isinstance(request, dict) else None
     split_max_wp = settings.get('split_max_wp',
