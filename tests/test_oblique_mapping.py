@@ -306,8 +306,16 @@ def test_smart_oblique_sync_restores_pilot_views_and_pitch():
             assert planner._sensor_name() == 'Wide'
             assert planner._planning.export_issue() is None
             planner.altitudeModeCombo.setCurrentIndex(planner.altitudeModeCombo.findData('agl'))
-            with unittest.TestCase().assertRaisesRegex(sync.FlypathSyncError, 'altitude above takeoff'):
-                planner._website_payload('Terrain')
+            from unittest.mock import patch
+            with patch.object(planner._terrain, 'sample', return_value=125.0):
+                planner._on_preview()
+                terrain = planner._website_payload('Terrain')
+                sync.validate_mission(terrain)
+                assert terrain['settings']['altitude_mode'] == 'agl'
+                assert terrain['settings']['terrain_tolerance'] == planner.terrainToleranceSpin.value()
+                planner._apply_website_mission(terrain)
+                assert planner._terrain_flights[0]['ground'][0] == 125
+                assert planner._planning.export_issue() is None
         finally:
             planner.close()
             canvas.close()

@@ -301,11 +301,7 @@ class WebsiteSyncLifecycleMixin:
                 % {'oblique': 'Oblique Mapping', 'orbit': 'Orbit',
                    'panorama': 'Panorama'}[kind])
         drone = registry.get(self.droneModelCombo.currentText())
-        if kind == 'oblique' and self._enterprise_system():
-            if self._altitude_mode() != 'alt':
-                raise FlypathSyncError('Smart Oblique sync requires altitude above takeoff. '
-                                       'Export terrain-following missions locally.')
-        elif kind == 'oblique' and drone.category == 'enterprise':
+        if kind == 'oblique' and drone.category == 'enterprise' and not self._enterprise_system():
             raise FlypathSyncError('Switch to Pilot 2 System mode and regenerate to sync Smart Oblique.')
         elif kind == 'panorama' and drone.category != 'consumer':
             raise FlypathSyncError('Panorama website missions require a DJI Fly consumer drone.')
@@ -404,6 +400,7 @@ class WebsiteSyncLifecycleMixin:
             'reverse_route':  self.reverseRouteCheck.isChecked(),
             'split_max_wp':   self.maxWaypointsSpin.value(),
             'launch_offset_m': (0 if kind == 'panorama' or
+                                (self._enterprise_system() and self._altitude_mode() == 'agl') or
                                 (orbit and not self.terrainFollowCheck.isChecked())
                                 else self.launchOffsetSpin.value()),
         }
@@ -464,7 +461,7 @@ class WebsiteSyncLifecycleMixin:
                 settings.update(altitude_mode=self._altitude_mode(),
                                 shoot_type='time' if kind == 'oblique' else self._photo_mode(),
                                 front_overlap=self.frontOverlapSpin.value())
-        if self.terrainFollowCheck.isChecked() and kind != 'panorama':
+        if (self.terrainFollowCheck.isChecked() or settings.get('altitude_mode') == 'agl') and kind != 'panorama':
             settings['terrain_tolerance'] = round(self.terrainToleranceSpin.value(), 1)
         return settings
 
@@ -573,11 +570,16 @@ class WebsiteSyncLifecycleMixin:
                                 else 'Preview on Map')
         if self.terrainFollowCheck.isChecked() and not self._terrain_flights:
             self._terrain_failed = True
-        if self._mission_kind() == 'corridor' and self._terrain_flights:
+        agl = self._enterprise_system() and self._altitude_mode() == 'agl'
+        if agl:
+            self._terrain_flights = self._agl_terrain_flights()
+        if (agl or self._mission_kind() == 'corridor') and self._terrain_flights:
+            routes = [flight['waypoints'] for flight in self._terrain_flights] if agl else self._missions
+            self.waypointsLabel.setText(f"{sum(map(len, routes)):,}")
             self._preview_heights = [flight['heights'] for flight in self._terrain_flights]
             self._preview_ground = [flight['ground'] for flight in self._terrain_flights]
             self._preview_layer_ids = preview_layers.create(
-                self._missions, self._preview_heights, self._preview_ground)
+                routes, self._preview_heights, self._preview_ground)
         else:
             self._preview_layer_ids = preview_layers.create(self._missions)
         self._update_web_buttons()

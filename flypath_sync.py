@@ -258,6 +258,7 @@ def validate_mission(mission):
         launch_offset = settings.get('launch_offset_m', 0)
         if (type(launch_offset) not in (int, float) or not math.isfinite(launch_offset)
                 or not -50 <= launch_offset <= 50
+                or (settings.get('altitude_mode') == 'agl' and launch_offset != 0)
                 or (settings.get('mapping_style') == 'panorama' and launch_offset != 0)
                 or (settings.get('mapping_style') == 'orbit'
                     and not settings.get('terrain_follow', False) and launch_offset != 0)):
@@ -293,7 +294,6 @@ def validate_mission(mission):
                 raise ValueError()
             if system:
                 if (not -80 <= pitch <= -45 or settings.get('split_enabled')
-                        or settings.get('altitude_mode', 'alt') != 'alt'
                         or settings.get('shoot_type', 'time') != 'time'
                         or settings.get('capture_mode', 'semi') != 'semi'
                         or {'oblique_pattern', 'oblique_nadir', 'oblique_combine_passes'} & settings.keys()):

@@ -314,11 +314,13 @@ def test_smart_oblique_rejects_mixed_settings_and_modified_views():
     from FlyPath.flypath_sync import validate_mission, FlypathSyncError
     mission = _system_mission('oblique')
     del mission['settings']['split_max_wp']
+    mission['settings']['altitude_mode'] = 'agl'
+    validate_mission(mission)
     assert planning_adapter.validate_mission_provenance(mission)[0]
     for key, value in (('oblique_pitch', -81), ('oblique_pitch', -44), ('oblique_pitch', None),
                        ('oblique_nadir', False), ('oblique_pattern', 'fast'),
                        ('oblique_combine_passes', True), ('shoot_type', 'distance'),
-                       ('altitude_mode', 'agl'), ('terrain_follow', True), ('cross_hatch', True),
+                       ('launch_offset_m', 1), ('terrain_follow', True), ('cross_hatch', True),
                        ('split_enabled', True), ('capture_mode', 'full')):
         changed = deepcopy(mission)
         changed['settings'][key] = value
