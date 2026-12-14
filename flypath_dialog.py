@@ -2817,6 +2817,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self.exportBtn.clicked.connect(self._on_export)
 
     def _on_param_changed(self):
+        self._sync_generation = object()
         if self._planning.settings_changed():
             self.previewBtn.setText('Regenerate on Map')
             self._update_gsd()
@@ -4878,7 +4879,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
         if reset_area:
             self.previewBtn.setText('Preview on Map')
-            self._website_link = None
+            self._forget_website_mission()
             # Full reset — also stop any active draw (and release the Draw
             # button) and remove the boundary
             self._cancel_draw_tool()
@@ -5807,6 +5808,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
     def cleanup(self):
         """Remove FlyPath-owned layers and signal registrations on plugin unload."""
+        self._sync_closed = True
         try:
             QgsProject.instance().cleared.disconnect(self._forget_website_mission)
         except (TypeError, RuntimeError):

@@ -176,6 +176,41 @@ def test_new_mission_destination():
             widget.close()
 
 
+def test_disconnect_during_refresh_discards_original_library():
+    try:
+        library_module = importlib.import_module(package + '.flypath_library')
+        controller = importlib.import_module(package + '.website_sync_controller')
+        from qgis.PyQt.QtCore import QTimer
+        from qgis.PyQt.QtWidgets import QApplication, QWidget
+    except ImportError as exc:
+        raise unittest.SkipTest('Requires a configured QGIS Python runtime') from exc
+    app = QApplication.instance() or QApplication([])
+    planner = QWidget()
+    planner._current_website_link = lambda: None
+    planner._web_token = lambda: 'fake'
+    planner._run_web = lambda title, work: controller.WebsiteSyncLifecycleMixin._run_web(
+        planner, title, work)
+    sync = library_module.flypath_sync
+    with patch.object(sync, 'load_base_url', return_value='https://example.test'), \
+         patch.object(sync, 'load_token', return_value='fake'), \
+         patch.object(sync, 'save_token'), \
+         patch.object(sync, 'list_library', return_value={
+             'projects': [], 'missions': [{'id': 42, 'name': 'Old mission'}]}) as fetch:
+        library = library_module.MissionLibrary(planner)
+        planner._mission_library = library
+        planner._update_web_buttons = library.update_buttons
+        # Even reconnecting with the same credential invalidates the old request.
+        QTimer.singleShot(0, library.disconnect_account)
+        library.refresh()
+        fetch.assert_called_once()
+        assert library.missions.topLevelItemCount() == 0
+        assert 'Access forgotten' in library.status.text()
+        assert library.isEnabled()
+        library.close()
+    planner.close()
+    app.processEvents()
+
+
 def test_incompatible_sync_notice():
     try:
         library_module = importlib.import_module(package + '.flypath_library')

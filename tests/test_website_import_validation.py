@@ -104,6 +104,43 @@ def test_import_preserves_planner():
         app.processEvents()
 
 
+def test_delayed_load_cannot_replace_reset_edited_or_unloaded_planner():
+    try:
+        from qgis.core import QgsApplication
+        from qgis.gui import QgsMapCanvas
+        from qgis.PyQt.QtCore import QTimer
+        from qgis.PyQt.QtWidgets import QApplication
+        package = Path(__file__).resolve().parents[1].name
+        module = importlib.import_module(package + '.flypath_dialog')
+        controller = importlib.import_module(package + '.website_sync_controller')
+    except ImportError as exc:
+        raise unittest.SkipTest('Requires a configured QGIS Python runtime') from exc
+    app = QgsApplication.instance() or QgsApplication([], False)
+    canvas = QgsMapCanvas()
+    planner = module.FlyPathDialog(SimpleNamespace(mapCanvas=lambda: canvas))
+    sync = controller.flypath_sync
+    try:
+        with patch.object(planner, '_web_token', return_value='fake'), \
+             patch.object(sync, 'load_base_url', return_value='https://example.test'), \
+             patch.object(sync, 'load_token', return_value='fake'), \
+             patch.object(sync, 'get_mission', return_value={'id': 42}) as get, \
+             patch.object(planner, '_apply_website_mission', return_value=([], '')) as apply, \
+             patch.object(controller.QMessageBox, 'information') as notice:
+            for change in (planner._forget_website_mission, planner._on_clear_preview,
+                           planner.altitudeSpin.stepUp, planner.cleanup):
+                QTimer.singleShot(0, change)
+                assert not planner._on_load_from_website(42), change
+                assert planner._website_link is None
+                apply.assert_not_called()
+                notice.assert_not_called()
+                assert QApplication.overrideCursor() is None
+            assert get.call_count == 4
+    finally:
+        planner.close()
+        canvas.close()
+        app.processEvents()
+
+
 if __name__ == '__main__':
     test_import_preserves_planner()
     print('Import validation and planner preservation passed')
