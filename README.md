@@ -435,9 +435,18 @@ Open the **My missions** tab and click **Connect account**. Paste the token from
 - If someone changed the mission on the website after you opened it, FlyPath does not overwrite their work. It asks whether to load the latest version, save yours as a copy, or cancel; your local plan is kept.
 - Projects are created and renamed on the website.
 
-**What syncs:** 2D, Corridor, Orbit (with rings, splitting, and terrain follow), Oblique and Panorama missions with the consumer drones FlyPath supports. Reversed routes from older versions do not open in QGIS yet and stay on the website. Oblique and Panorama missions with terrain follow stay local for now: export them, or turn terrain follow off before saving.
+**Which missions sync?**
 
-For 2D, Corridor, Oblique, and terrain-following Orbit missions, sync also carries **Launch Offset** as `settings.launch_offset_m` (metres, -50 to 50). Older missions without the field use zero. The plugin sends zero explicitly when clearing a saved offset. Positive values mean the takeoff point is higher than the reference ground, so export subtracts that offset from waypoint heights. Flat Orbit and Panorama missions send zero; Panorama terrain-following missions remain local. The plugin advertises `launch-offset-v1` in `X-FlyPath-Sync-Capabilities` so the website can prevent older plugins from opening or changing missions with a nonzero offset.
+| Aircraft and mode | Supported missions |
+| --- | --- |
+| Consumer or enterprise Waypoint | 2D, Corridor, Orbit, Oblique and Panorama |
+| Enterprise System | 2D, Corridor and Smart Oblique |
+
+Sync preserves the selected Matrice 4T sensor. System missions also retain the altitude mode (ALT or AGL) and photo trigger mode. Smart Oblique uses timed capture.
+
+Orbit sync includes rings, splitting and Terrain Follow. Oblique and Panorama missions using the Terrain Follow checkbox stay local. Export them locally or turn off Terrain Follow and regenerate before saving. Smart Oblique can sync with System AGL. Reversed routes from older versions without a saved engine result may not open in QGIS.
+
+For 2D, Corridor, Oblique, and terrain-following Orbit missions, sync also carries **Launch Offset** as `settings.launch_offset_m` (metres, -50 to 50). Older missions without the field use zero. The plugin sends zero explicitly when clearing a saved offset. Positive values mean the takeoff point is higher than the reference ground, so export subtracts that offset from waypoint heights. Flat Orbit, Panorama and enterprise System AGL missions send zero. The plugin advertises `launch-offset-v1` in `X-FlyPath-Sync-Capabilities` so the website can prevent older plugins from opening or changing missions with a nonzero offset.
 
 Sync also carries **Same takeoff for all splits** as `settings.takeoff_reference`: `shared` uses the ground elevation at the first waypoint of the full flown route (after reversal) for every split, while `per_flight` uses the ground elevation at each flight's first waypoint. Older website missions without this field use `per_flight`; new local plugin missions still default to `shared`. The setting is sent for every syncable mission type, though it has no effect while terrain follow is off. The plugin advertises `takeoff-reference-v1` in `X-FlyPath-Sync-Capabilities` so the website can guard terrain-following missions against clients that cannot preserve this choice.
 
@@ -523,12 +532,11 @@ Go to **Plugins > FlyPath > FlyPath**, or click the FlyPath icon in the toolbar.
 
 - Tested on Windows 10 / 11 and Linux. macOS is planned.
 - Sending to the RC needs a DJI RC2 over USB, with one existing DJI Fly mission for each flight you send. Sending to the DJI RC Plus copies the mission to its Download folder; import it in DJI Pilot 2.
-- Enterprise System missions can be saved to flypath.io once the website supports them; until then, export them as a KMZ or send them to the RC Plus. Enterprise Oblique missions are local only.
 - AGL (terrain follow) System routes write WGS84 heights, converted from the DEM's sea-level heights. Fly your first AGL mission over open ground and check the heights Pilot 2 shows.
 - Terrain follow uses a bare-earth elevation model of about 30 m, so it does not see trees or buildings. Heights are measured from takeoff at the first waypoint of each flight.
-- Oblique terrain follow works out where the camera looks at takeoff level, so on steep slopes the photo centres move a little. Oblique, Orbit and Panorama missions with terrain follow cannot be saved to flypath.io yet.
+- Oblique terrain follow works out where the camera looks at takeoff level, so on steep slopes the photo centres move a little. Oblique and Panorama missions with Terrain Follow cannot be saved to flypath.io yet; terrain-following Orbit missions can.
 - Panorama terrain follow sets a height at each point only, so the drone climbs or descends in a straight line between points. Over a ridge between two points, keep a safe altitude.
-- Panorama missions work with DJI Fly drones only. FlyPath takes the photos; stitch them with panorama software.
+- Panorama missions work with DJI Fly drones and enterprise drones in Waypoint mode. FlyPath takes the photos; stitch them with panorama software.
 - Low-altitude missions (below 30 m for mapping, 10 m for Orbit and Panorama) cannot be saved to flypath.io yet. Export them as a KMZ or send them to the RC.
 - Corridor and 2D missions always look straight down. Mission Breaks go on the centre line's existing vertices.
 
