@@ -2785,6 +2785,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self.reverseRouteCheck.toggled.connect(self._on_param_changed)
         self.pathStraightRadio.toggled.connect(self._on_param_changed)
         self.finishActionCombo.currentIndexChanged.connect(self._on_param_changed)
+        self.rcLostActionCombo.currentIndexChanged.connect(self._on_sync_setting_changed)
+        self.launchOffsetSpin.valueChanged.connect(self._on_sync_setting_changed)
         self.sameTakeoffCheck.toggled.connect(self._on_param_changed)
         self.sameTakeoffCheck.toggled.connect(self._refresh_takeoff_zone_if_shown)
         self.terrainFollowCheck.toggled.connect(self._on_terrain_toggled)
@@ -2817,6 +2819,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self.exportBtn.clicked.connect(self._on_export)
 
     def _on_param_changed(self):
+        self._on_sync_setting_changed()
         if self._planning.settings_changed():
             self.previewBtn.setText('Regenerate on Map')
             self._update_gsd()
@@ -2830,6 +2833,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         # If a preview is already on the map, keep it live-synced to the new
         # parameters instead of clearing it. Does nothing when no preview shown.
         self._sync_preview()
+
+    def _on_sync_setting_changed(self):
+        self._sync_edit_generation = object()
 
     def _on_direction_changed(self):
         self.autoDirectionBtn.setChecked(False)
@@ -4886,7 +4892,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
         if reset_area:
             self.previewBtn.setText('Preview on Map')
-            self._website_link = None
+            self._forget_website_mission()
             # Full reset — also stop any active draw (and release the Draw
             # button) and remove the boundary
             self._cancel_draw_tool()
@@ -5815,6 +5821,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
     def cleanup(self):
         """Remove FlyPath-owned layers and signal registrations on plugin unload."""
+        self._sync_closed = True
         try:
             QgsProject.instance().cleared.disconnect(self._forget_website_mission)
         except (TypeError, RuntimeError):

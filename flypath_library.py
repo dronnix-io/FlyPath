@@ -345,6 +345,7 @@ class MissionLibrary(QWidget):
         except flypath_sync.FlypathSyncError as exc:
             error = str(exc)
         finally:
+            self.planner._sync_connection_generation = object()
             self.planner._website_link = None
             self.planner._sync_incompatible = False
             self.missions.clear()
@@ -375,10 +376,17 @@ class MissionLibrary(QWidget):
             self.missions.clear()
             self.update_buttons()
             return
+        try:
+            origin = flypath_sync.load_base_url()
+        except flypath_sync.FlypathSyncError as exc:
+            self.status.setText(str(exc))
+            return
         self.status.setText('Loading missions…')
         library = self.planner._run_web(
             'FlyPath mission library',
-            lambda token: flypath_sync.list_library(flypath_sync.load_base_url(), token))
+            lambda token: flypath_sync.list_library(origin, token), scope_only=True)
+        if getattr(self.planner, '_sync_closed', False):
+            return
         if library is not None:
             self.missions.clear()
             self.missions.setSortingEnabled(False)
@@ -422,7 +430,7 @@ class MissionLibrary(QWidget):
             self.missions.setSortingEnabled(True)
             self.status.setText('%s projects · %s missions · flypath.io'
                                 % (len(library['projects']), len(library['missions'])))
-        else:
+        elif self.status.text() == 'Loading missions…':
             self.status.setText('Could not load missions. Try Refresh.')
         self.update_buttons()
 

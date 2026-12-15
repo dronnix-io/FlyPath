@@ -13,6 +13,7 @@ from qgis.core import (
     QgsCoordinateReferenceSystem,
     QgsCoordinateTransform,
     QgsGeometry,
+    QgsMessageLog,
     QgsPointXY,
     QgsProject,
 )
@@ -54,10 +55,46 @@ class _WebsiteCall(QObject):
         self.finished.emit()
 
 
+class _SyncContext:
+    """Keep a single account and local mission across nested Qt event loops."""
+
+    def __init__(self, planner, scope_only=False):
+        self.scope_only = scope_only
+        self.origin = flypath_sync.load_base_url()
+        self.link = getattr(planner, '_website_link', None)
+        self.account = self.link.get('account') if self.link and not scope_only else None
+        self.generation = getattr(planner, '_sync_generation', None)
+        self.connection_generation = getattr(planner, '_sync_connection_generation', None)
+        self.missions = getattr(planner, '_missions', None)
+        field = getattr(planner, 'missionNameEdit', None)
+        self.name = field.text() if field is not None else None
+        self.edit_generation = getattr(planner, '_sync_edit_generation', None)
+
+    def edited(self, planner):
+        field = getattr(planner, 'missionNameEdit', None)
+        return (getattr(planner, '_missions', None) is not self.missions
+                or (self.name is not None and field is not None and field.text() != self.name)
+                or getattr(planner, '_sync_edit_generation', None) is not self.edit_generation)
+
+    def current(self, planner):
+        if (getattr(planner, '_sync_closed', False)
+                or getattr(planner, '_sync_connection_generation', None) is not self.connection_generation
+                or (not self.scope_only and (
+                    getattr(planner, '_sync_generation', None) is not self.generation
+                    or getattr(planner, '_website_link', None) is not self.link))):
+            return False
+        try:
+            return (flypath_sync.load_base_url() == self.origin
+                    and flypath_sync.account_key(self.origin, flypath_sync.load_token()) == self.account)
+        except FlypathSyncError:
+            return False
+
+
 class WebsiteSyncLifecycleMixin:
     """Owns website credentials, linked saves, conflicts, and mission import."""
 
     def _forget_website_mission(self):
+        self._sync_generation = object()  # A reset also replaces an unlinked mission.
         self._website_link = None
         self._update_web_buttons()
 
@@ -75,9 +112,10 @@ class WebsiteSyncLifecycleMixin:
             return None
         return link
 
-    def _remember_website_mission(self, mission):
+    def _remember_website_mission(self, mission, scope=None):
         try:
-            scope = flypath_sync.account_key(flypath_sync.load_base_url(), flypath_sync.load_token())
+            if scope is None:
+                scope = flypath_sync.account_key(flypath_sync.load_base_url(), flypath_sync.load_token())
         except FlypathSyncError:
             self._website_link = None
             self._update_web_buttons()
@@ -136,12 +174,15 @@ class WebsiteSyncLifecycleMixin:
             return None
         return token
 
-    def _run_web(self, title, work, *, raise_conflict=False):
+    def _run_web(self, title, work, *, raise_conflict=False, context=None,
+                 writing=False, scope_only=False):
         """Run one website call off the UI thread with the sync controls disabled.
         Returns work()'s value, or None when it failed or was cancelled — the
         error is shown as a message box here so flypath_sync stays Qt-free."""
+        if getattr(self, '_sync_closed', False):
+            return None
         try:
-            origin = flypath_sync.load_base_url()
+            context = context or _SyncContext(self, scope_only=scope_only)
         except FlypathSyncError as exc:
             QMessageBox.warning(self, title, str(exc))
             return None
@@ -153,16 +194,20 @@ class WebsiteSyncLifecycleMixin:
                 QMessageBox.warning(self, title, flypath_sync.SYNC_MISMATCH_MESSAGE)
             return None
         token = self._web_token()
-        if token is None:
+        if token is None or getattr(self, '_sync_closed', False):
             return None
         library = getattr(self, '_mission_library', None)
         if library is not None:
             library.setEnabled(False)
         QApplication.setOverrideCursor(_WaitCursor)
         try:
-            if (flypath_sync.load_base_url() != origin or
-                    flypath_sync.load_token() != token):
-                raise FlypathSyncError('The FlyPath connection changed before sending. No request was made. Retry with the intended website and account.')
+            account = flypath_sync.account_key(context.origin, token)
+            if context.account is None:
+                context.account = account
+            if (context.account != account or not context.current(self)
+                    or (not context.scope_only and context.edited(self))):
+                raise FlypathSyncError('The FlyPath connection or mission changed before sending. '
+                                       'No request was made. Check the mission and account, then retry.')
             thread = QThread()
             call = _WebsiteCall(work, token)
             call.moveToThread(thread)
@@ -173,6 +218,21 @@ class WebsiteSyncLifecycleMixin:
             thread.start()
             loop.exec()
             thread.wait()
+            if not context.current(self):
+                # Even errors belong to the old request. In particular a late
+                # 401 must never clear credentials for a replacement account.
+                closed = getattr(self, '_sync_closed', False)
+                if not closed and getattr(self, '_website_link', None) is context.link and context.link:
+                    self._current_website_link()
+                if writing and call.error is None:
+                    notice = ('The mission was saved to the original FlyPath account. '
+                              'The current plan was not linked or renamed. '
+                              'Refresh My missions in the original account to find the save.')
+                    if closed:
+                        QgsMessageLog.logMessage(notice, 'FlyPath')
+                    else:
+                        QMessageBox.information(self, title, notice)
+                return None
             if call.error is not None:
                 raise call.error
             return call.result
@@ -196,9 +256,10 @@ class WebsiteSyncLifecycleMixin:
             return None
         finally:
             QApplication.restoreOverrideCursor()
-            if library is not None:
-                library.setEnabled(True)
-            self._update_web_buttons()
+            if not getattr(self, '_sync_closed', False):
+                if library is not None:
+                    library.setEnabled(True)
+                self._update_web_buttons()
 
     def _on_send_to_website(self, save_as_new=False):
         """Save the linked mission, or explicitly create and link a new one."""
@@ -220,7 +281,8 @@ class WebsiteSyncLifecycleMixin:
                           'QGIS ' + datetime.datetime.now().strftime('%Y-%m-%d %H:%M')))
         parent = getattr(self, '_mission_library', None) or self
         try:
-            base_url = flypath_sync.load_base_url()
+            context = _SyncContext(self)
+            base_url = context.origin
         except FlypathSyncError as exc:
             QMessageBox.warning(parent, 'FlyPath credentials', str(exc))
             return
@@ -228,7 +290,8 @@ class WebsiteSyncLifecycleMixin:
         if not updating:
             from .flypath_library import new_mission_details
             library = self._run_web(
-                'FlyPath projects', lambda token: flypath_sync.list_library(base_url, token))
+                'FlyPath projects', lambda token: flypath_sync.list_library(base_url, token),
+                context=context)
             if library is None:
                 return
             details = new_mission_details(
@@ -249,14 +312,18 @@ class WebsiteSyncLifecycleMixin:
                 'Save to FlyPath',
                 lambda token: flypath_sync.update_mission(base_url, token, link['id'], link['revision'], payload)
                 if updating else flypath_sync.push_mission(base_url, token, payload),
-                raise_conflict=updating)
+                raise_conflict=updating, context=context, writing=True)
         except FlypathSyncError as exc:
             if exc.status != 409:
                 raise
             return self._resolve_website_conflict(link)
         if not result:
             return
-        self._remember_website_mission(result)
+        self._remember_website_mission(result, context.account)
+        if context.edited(self):
+            QMessageBox.information(parent, 'Saved to FlyPath',
+                                    'Mission saved. Save again to include the changes you made while saving.')
+            return True
         # Keep the Mission Name as saved (the Save dialog may have changed it).
         self.missionNameEdit.setText(result.get('name') or name)
         url = flypath_sync.mission_url(result.get('id'), base_url)
@@ -584,22 +651,26 @@ class WebsiteSyncLifecycleMixin:
     def _on_load_from_website(self, mission_id):
         """Load a library selection as an independent local copy."""
         try:
-            base_url = flypath_sync.load_base_url()
+            context = _SyncContext(self)
         except FlypathSyncError as exc:
             QMessageBox.warning(self, 'FlyPath credentials', str(exc))
             return
         mission = self._run_web(
             'Load from FlyPath',
-            lambda token: flypath_sync.get_mission(base_url, token,
-                                                   mission_id))
+            lambda token: flypath_sync.get_mission(context.origin, token, mission_id),
+            context=context)
         if mission is None:
+            return
+        if context.edited(self):
+            QMessageBox.information(self, 'Load from FlyPath',
+                                    'Load cancelled to keep the changes you made while downloading.')
             return
         try:
             adjusted, recovery_note = self._apply_website_mission(mission)
         except FlypathSyncError as exc:
             QMessageBox.warning(self, 'Cannot Load Mission', str(exc))
             return
-        self._remember_website_mission(mission)
+        self._remember_website_mission(mission, context.account)
         note = ('\n\n' + recovery_note) if recovery_note else ''
         if adjusted:
             note += ('\n\nThese settings are outside this plugin\'s own range '

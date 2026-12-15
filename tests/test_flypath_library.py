@@ -26,7 +26,7 @@ def test_library():
     planner._preview_layer_ids = []
     planner._missions = []
     planner._web_date = lambda value: value or ''
-    planner._run_web = lambda title, work: work('fake')
+    planner._run_web = lambda title, work, **kwargs: work('fake')
     imported = []
     planner._on_load_from_website = lambda mission_id: imported.append(mission_id) or True
     with patch.object(library_module.flypath_sync, 'load_token', return_value='fake') as token, \
@@ -176,6 +176,53 @@ def test_new_mission_destination():
             widget.close()
 
 
+def test_refresh_survives_plan_changes_but_discards_results_after_disconnect():
+    try:
+        library_module = importlib.import_module(package + '.flypath_library')
+        controller = importlib.import_module(package + '.website_sync_controller')
+        from qgis.PyQt.QtCore import QTimer
+        from qgis.PyQt.QtWidgets import QApplication, QWidget
+    except ImportError as exc:
+        raise unittest.SkipTest('Requires a configured QGIS Python runtime') from exc
+    app = QApplication.instance() or QApplication([])
+    planner = QWidget()
+    planner._current_website_link = lambda: None
+    planner._web_date = lambda value: value or ''
+    planner._web_token = lambda: 'fake'
+    planner._run_web = lambda title, work, **kwargs: controller.WebsiteSyncLifecycleMixin._run_web(
+        planner, title, work, **kwargs)
+    sync = library_module.flypath_sync
+    with patch.object(sync, 'load_base_url', return_value='https://example.test'), \
+         patch.object(sync, 'load_token', return_value='fake'), \
+         patch.object(sync, 'save_token'), \
+         patch.object(sync, 'list_library', return_value={
+             'projects': [], 'missions': [{'id': 42, 'name': 'Old mission'}]}) as fetch:
+        library = library_module.MissionLibrary(planner)
+        planner._mission_library = library
+        planner._update_web_buttons = library.update_buttons
+
+        def change_plan():
+            planner._sync_edit_generation = object()
+            planner._sync_generation = object()
+            planner._missions = [[2]]
+
+        QTimer.singleShot(0, change_plan)
+        library.refresh()
+        assert library.missions.topLevelItemCount() == 1
+        assert library.missions.topLevelItem(0).text(0) == 'Old mission'
+        fetch.reset_mock()
+        # Even reconnecting with the same credential invalidates the old request.
+        QTimer.singleShot(0, library.disconnect_account)
+        library.refresh()
+        fetch.assert_called_once()
+        assert library.missions.topLevelItemCount() == 0
+        assert 'Access forgotten' in library.status.text()
+        assert library.isEnabled()
+        library.close()
+    planner.close()
+    app.processEvents()
+
+
 def test_incompatible_sync_notice():
     try:
         library_module = importlib.import_module(package + '.flypath_library')
@@ -196,8 +243,8 @@ def test_incompatible_sync_notice():
          patch.object(controller.QMessageBox, 'warning') as warning:
         library = library_module.MissionLibrary(planner, parent=dock)
         planner._mission_library = library
-        planner._run_web = lambda title, work: controller.WebsiteSyncLifecycleMixin._run_web(
-            planner, title, work)
+        planner._run_web = lambda title, work, **kwargs: controller.WebsiteSyncLifecycleMixin._run_web(
+            planner, title, work, **kwargs)
         dock.addTab(library, 'My missions')
         dock.currentChanged.connect(
             lambda index: library.refresh() if dock.widget(index) is library else None)
