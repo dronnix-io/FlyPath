@@ -240,6 +240,146 @@ def _test_oblique_mapping():
         app.processEvents()
 
 
+def test_smart_oblique_sync_restores_pilot_views_and_pitch():
+    try:
+        from qgis.core import QgsApplication, QgsCoordinateReferenceSystem, QgsGeometry
+        from qgis.gui import QgsMapCanvas
+    except ImportError as exc:
+        raise unittest.SkipTest('Requires a configured QGIS Python runtime') from exc
+    package = Path(__file__).resolve().parents[1].name
+    dialog = importlib.import_module(package + '.flypath_dialog')
+    sync = importlib.import_module(package + '.flypath_sync')
+    app = QgsApplication.instance() or QgsApplication([], False)
+    app.initQgis()
+    with _KeepUserSettings():
+        canvas = QgsMapCanvas()
+        planner = dialog.FlyPathDialog(SimpleNamespace(mapCanvas=lambda: canvas))
+        try:
+            planner._select_drone('DJI Matrice 4T')
+            planner.entSystemRadio.setChecked(True)
+            planner._select_sensor('Wide')
+            planner.photoModeCombo.setCurrentIndex(planner.photoModeCombo.findData('distance'))
+            planner.missionTypeCombo.setCurrentText('Oblique Mapping')
+            planner.altitudeModeCombo.setCurrentIndex(planner.altitudeModeCombo.findData('alt'))
+            planner.altitudeSpin.setValue(80)
+            planner.speedSpin.setValue(6)
+            planner.obliquePitchSpin.setValue(-60)
+            planner._set_survey_polygon(QgsGeometry.fromWkt(AREA_WKT),
+                                        QgsCoordinateReferenceSystem('EPSG:4326'))
+            planner._on_preview()
+            mission = planner._website_payload('Smart Oblique')
+            sync.validate_mission(mission)
+            settings = mission['settings']
+            assert settings['oblique_pitch'] == -60
+            assert settings['shoot_type'] == 'time'
+            with tempfile.TemporaryDirectory() as folder:
+                path = str(Path(folder) / 'smart.kmz')
+                dialog.mission_export.write_kmz(
+                    path, planner._export_settings(), planner._waypoints, 'Smart Oblique')
+                with zipfile.ZipFile(path) as archive:
+                    assert b'<wpml:shootType>time</wpml:shootType>' in archive.read('wpmz/template.kml')
+            assert not {'oblique_nadir', 'oblique_pattern', 'oblique_combine_passes'} & settings.keys()
+            assert mission['planning_request']['operation'] == 'plan_enterprise_oblique'
+            views = deepcopy(planner._dji_route()['oblique_points'])
+            planner._select_sensor('IR')
+            planner._on_preview()
+            thermal = planner._website_payload('IR')
+            assert thermal['settings']['sensor_code'] == 'matrice4t-ir'
+            assert thermal['planning_request']['drone_profile_id'] == 'matrice4t-ir'
+            planner._select_sensor('Wide')
+            planner._apply_website_mission(thermal)
+            assert planner._sensor_name() == 'IR'
+
+            def check_failed_import(incoming):
+                def snapshot():
+                    return (planner.missionNameEdit.text(), planner._is_enterprise(),
+                            planner.droneModelCombo.currentText(), planner._sensor_name(),
+                            planner._enterprise_mode(), planner._mission_kind(),
+                            planner.altitudeModeCombo.currentData(), planner.photoModeCombo.currentData(),
+                            planner._website_settings(), planner._planning.result)
+                before = snapshot()
+                with patch.object(planner, '_restore_imported_route', side_effect=RuntimeError('test failure')):
+                    with unittest.TestCase().assertRaisesRegex(sync.FlypathSyncError, 'test failure'):
+                        planner._apply_website_mission(incoming)
+                assert snapshot() == before
+
+            consumer = {'name': 'Consumer', 'drone_model': 'mini4pro',
+                        'settings': {'altitude': 80}, 'polygon': mission['polygon']}
+            check_failed_import(consumer)
+            planner._apply_website_mission(consumer)
+            planner.entWaypointRadio.setChecked(True)
+            planner.missionTypeCombo.setCurrentText('Orbit (3D Model)')
+            check_failed_import(mission)
+            adjusted, note = planner._apply_website_mission(mission)
+            assert not adjusted and not note
+            assert planner._enterprise_system() and planner._mission_kind() == 'oblique'
+            assert planner._sensor_name() == 'Wide'
+            assert planner.obliquePitchSpin.value() == -60
+            assert planner._dji_route()['oblique_points'] == views
+            assert planner._planning.export_issue() is None
+            again = planner._website_payload('Reopened')
+            for key in ('planning_result', 'planning_request', 'waypoints'):
+                assert again[key] == mission[key]
+
+            # A website-generated plan can name the aircraft's default profile.
+            request = mission['planning_request']
+            request['drone_profile_id'] = mission['drone_model']
+            mission['planning_result'] = dialog.planning_adapter.plan(request)
+            planner._select_sensor('IR')
+            adjusted, note = planner._apply_website_mission(mission)
+            assert not adjusted and not note
+            assert planner._sensor_name() == 'Wide'
+            assert planner._planning.export_issue() is None
+            planner.launchOffsetSpin.setValue(8)
+            planner.altitudeModeCombo.setCurrentIndex(planner.altitudeModeCombo.findData('agl'))
+            assert not planner.launchOffsetSpin.isEnabled()
+            with patch.object(planner._terrain, 'sample', return_value=125.0):
+                planner._on_preview()
+                terrain = planner._website_payload('Terrain')
+                sync.validate_mission(terrain)
+                assert terrain['settings']['altitude_mode'] == 'agl'
+                assert terrain['settings']['terrain_tolerance'] == planner.terrainToleranceSpin.value()
+                assert terrain['settings']['launch_offset_m'] == 0
+                terrain['settings']['launch_offset_m'] = 8  # Legacy System AGL save.
+                sync.validate_mission(terrain)
+                planner._apply_website_mission(terrain)
+                assert planner.launchOffsetSpin.value() == 0
+                assert planner._website_payload('Reopened')['settings']['launch_offset_m'] == 0
+                assert planner._terrain_flights[0]['ground'][0] == 125
+                assert planner._planning.export_issue() is None
+
+            # Waypoint mode keeps the engine's full-auto route and samples
+            # terrain locally at the planned photo positions.
+            planner.entWaypointRadio.setChecked(True)
+            planner.missionTypeCombo.setCurrentText('2D Mapping')
+            assert planner.launchOffsetSpin.isEnabled()
+            planner._set_survey_polygon(QgsGeometry.fromWkt(AREA_WKT),
+                                        QgsCoordinateReferenceSystem('EPSG:4326'))
+            with patch.object(planner._terrain, 'sample', return_value=125.0):
+                planner.terrainFollowCheck.setChecked(True)
+                planner._on_preview()
+                ground = [flight['ground'] for flight in planner._terrain_flights]
+                assert planner._preview_ground == ground
+                with patch.object(planner, '_redraw_preview_layers') as redraw:
+                    planner._sync_preview()
+                assert redraw.call_args.args[2] == ground
+                waypoint = planner._website_payload('Waypoint')
+                sync.validate_mission(waypoint)
+                assert waypoint['settings']['enterprise_mode'] == 'waypoint'
+                assert waypoint['settings']['capture_mode'] == 'full'
+                assert 'shoot_type' not in waypoint['settings']
+                assert waypoint['planning_request']['operation'] == 'plan_2d'
+                planner.entSystemRadio.setChecked(True)
+                planner._apply_website_mission(waypoint)
+                assert planner._enterprise_mode() == 'waypoint'
+                assert planner._terrain_flights[0]['ground'][0] == 125
+                assert planner._planning.export_issue() is None
+        finally:
+            planner.close()
+            canvas.close()
+            app.processEvents()
+
+
 class _Flat:
     """Level ground at 1,000 m."""
 

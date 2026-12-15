@@ -301,9 +301,6 @@ class WebsiteSyncLifecycleMixin:
                 % {'oblique': 'Oblique Mapping', 'orbit': 'Orbit',
                    'panorama': 'Panorama'}[kind])
         drone = registry.get(self.droneModelCombo.currentText())
-        if kind in ('oblique', 'panorama') and drone.category != 'consumer':
-            raise FlypathSyncError('%s website missions require a DJI Fly consumer drone.'
-                                   % kind.capitalize())
         if not drone.website_code:
             raise FlypathSyncError(
                 '%s is not one of the drones flypath.io offers, so this mission '
@@ -399,6 +396,7 @@ class WebsiteSyncLifecycleMixin:
             'reverse_route':  self.reverseRouteCheck.isChecked(),
             'split_max_wp':   self.maxWaypointsSpin.value(),
             'launch_offset_m': (0 if kind == 'panorama' or
+                                (self._enterprise_system() and self._altitude_mode() == 'agl') or
                                 (orbit and not self.terrainFollowCheck.isChecked())
                                 else self.launchOffsetSpin.value()),
         }
@@ -435,7 +433,9 @@ class WebsiteSyncLifecycleMixin:
             settings['direction'] = round(self.directionSpin.value() % 180.0, 1)
             settings['margin'] = round(self.marginSpin.value(), 1)
             settings['cross_hatch'] = bool(self.crossHatchCheck.isChecked())
-        if kind == 'oblique':
+        if kind == 'oblique' and self._enterprise_system():
+            settings.update(oblique_pitch=self.obliquePitchSpin.value(), cross_hatch=False)
+        elif kind == 'oblique':
             settings.update(oblique_pattern='fast' if self.obliqueFastRadio.isChecked() else 'full',
                             oblique_pitch=self.obliquePitchSpin.value(),
                             oblique_nadir=self.obliqueNadirCheck.isChecked(),
@@ -449,13 +449,15 @@ class WebsiteSyncLifecycleMixin:
             settings['front_overlap'] = self.frontOverlapSpin.value()
         if self._is_enterprise():
             settings['enterprise_mode'] = self._enterprise_mode()
+            if len(registry.get(self.droneModelCombo.currentText()).available_sensors()) > 1:
+                settings['sensor_code'] = self._selected_drone().profile_code()
             if self._enterprise_system():
                 # DJI Pilot 2 lays out the route: its altitude and photo modes
                 # and front overlap are the pilot's settings.
                 settings.update(altitude_mode=self._altitude_mode(),
                                 shoot_type=self._photo_mode(),
                                 front_overlap=self.frontOverlapSpin.value())
-        if self.terrainFollowCheck.isChecked() and kind != 'panorama':
+        if (self.terrainFollowCheck.isChecked() or settings.get('altitude_mode') == 'agl') and kind != 'panorama':
             settings['terrain_tolerance'] = round(self.terrainToleranceSpin.value(), 1)
         return settings
 
@@ -511,7 +513,7 @@ class WebsiteSyncLifecycleMixin:
             supported, flights = provenance
             self._apply_planning_result(request, result, flights=flights)
             self._planning.preserve_imported_route(supported=supported)
-            if self._mission_kind() == 'orbit' and self.terrainFollowCheck.isChecked():
+            if self._mission_kind() in ('orbit', '2d') and self.terrainFollowCheck.isChecked():
                 self._terrain_flights = self._point_terrain_flights(result)
             if planning_adapter.needs_geometry_update(result):
                 self._planning.require_regeneration()
@@ -564,11 +566,16 @@ class WebsiteSyncLifecycleMixin:
                                 else 'Preview on Map')
         if self.terrainFollowCheck.isChecked() and not self._terrain_flights:
             self._terrain_failed = True
-        if self._mission_kind() == 'corridor' and self._terrain_flights:
+        agl = self._enterprise_system() and self._altitude_mode() == 'agl'
+        if agl:
+            self._terrain_flights = self._agl_terrain_flights()
+        if (agl or self._mission_kind() in ('corridor', '2d')) and self._terrain_flights:
+            routes = [flight['waypoints'] for flight in self._terrain_flights] if agl else self._missions
+            self.waypointsLabel.setText(f"{sum(map(len, routes)):,}")
             self._preview_heights = [flight['heights'] for flight in self._terrain_flights]
             self._preview_ground = [flight['ground'] for flight in self._terrain_flights]
             self._preview_layer_ids = preview_layers.create(
-                self._missions, self._preview_heights, self._preview_ground)
+                routes, self._preview_heights, self._preview_ground)
         else:
             self._preview_layer_ids = preview_layers.create(self._missions)
         self._update_web_buttons()
@@ -661,7 +668,12 @@ class WebsiteSyncLifecycleMixin:
         state = {name: getattr(self, name) for name in set(state_names)
                  if hasattr(self, name)}
         planning = self._planning.__dict__.copy()
+        sensor = self._sensor_name()
+        state['_max_waypoints_enterprise'] = self._is_enterprise()
+        state['_split_off_for_system'] = getattr(self, '_split_off_for_system', False)
         controls = (
+            'platformConsumerRadio', 'platformEnterpriseRadio', 'entSystemRadio', 'entWaypointRadio',
+            'altitudeModeCombo', 'photoModeCombo',
             'autoDirectionBtn', 'missionTypeCombo', 'droneModelCombo',
             'captureFullRadio', 'captureSemiRadio', 'pathCurvedRadio',
             'pathStraightRadio', 'finishActionCombo', 'rcLostActionCombo',
@@ -700,7 +712,7 @@ class WebsiteSyncLifecycleMixin:
         combo_items = {name: [(getattr(self, name).itemText(i),
                                getattr(self, name).itemData(i))
                               for i in range(getattr(self, name).count())]
-                       for name in ('layerCombo', 'featureCombo', 'splitPartCombo',
+                       for name in ('missionTypeCombo', 'layerCombo', 'featureCombo', 'splitPartCombo',
                                     'orbitRingCombo')}
         form_labels = []
         for form in (self._flight_form, self._organizer_form, self._route_form,
@@ -710,7 +722,7 @@ class WebsiteSyncLifecycleMixin:
                 if label is not None and label not in [item[0] for item in form_labels]:
                     form_labels.append((label, label.text(), label.isHidden()))
         labels = {name: getattr(self, name).text() for name in (
-            'flightTimeLabel', 'distanceLabel', 'photosLabel', 'waypointsLabel',
+            'missionNameEdit', 'flightTimeLabel', 'distanceLabel', 'photosLabel', 'waypointsLabel',
             'linesLabel', 'batteriesLabel', 'coverageLabel', 'corridorLengthLabel',
             'frontOverlapStatLabel', 'areaLabel', 'infoBar', 'previewBtn',
             'showTakeoffZoneBtn', 'showContoursBtn', 'editPolygonBtn',
@@ -754,9 +766,16 @@ class WebsiteSyncLifecycleMixin:
                 for name, (minimum, maximum) in ranges.items():
                     getattr(self, name).setRange(minimum, maximum)
                 for name, (getter, value) in widgets.items():
+                    if name == 'droneModelCombo':
+                        # Restore the platform's aircraft list before applying its saved index.
+                        self._fill_drone_combo()
                     setter = {'isChecked': 'setChecked', 'value': 'setValue',
                               'currentIndex': 'setCurrentIndex'}[getter]
                     getattr(getattr(self, name), setter)(value)
+                self._refresh_sensor_buttons()
+                for button in self._sensorButtons:
+                    if button.text() == sensor:
+                        button.setChecked(True)
                 for name, (hidden, enabled) in appearance.items():
                     widget = getattr(self, name)
                     widget.setHidden(hidden)
@@ -834,8 +853,14 @@ class WebsiteSyncLifecycleMixin:
             raise FlypathSyncError(
                 '%s support is coming in a later FlyPath version, so this mission '
                 'cannot be opened yet.' % drone_name)
-        if style in ('orbit', 'oblique', 'panorama') and registry.get(drone_name).category != 'consumer':
-            raise FlypathSyncError('Orbit, oblique and panorama missions need a DJI Fly drone.')
+        enterprise = registry.get(drone_name).category == 'enterprise'
+        mode = settings.get('enterprise_mode')
+        if mode and not enterprise:
+            raise FlypathSyncError('Pilot 2 missions require an enterprise aircraft.')
+        if enterprise and style in ('orbit', 'panorama') and mode != 'waypoint':
+            raise FlypathSyncError('Orbit and panorama require Pilot 2 Waypoint mode.')
+        if enterprise and style == 'oblique' and not mode:
+            raise FlypathSyncError('Choose a Pilot 2 mode for the oblique mission.')
 
         capture = settings.get('capture_mode', 'semi')
         if capture not in ('semi', 'full'):
@@ -891,14 +916,28 @@ class WebsiteSyncLifecycleMixin:
         # Restore Auto only after loading: intermediate control signals must
         # not optimise the imported heading against the previous survey area.
         self.autoDirectionBtn.setChecked(False)
+        self._select_drone(drone_name)          # switches the platform if needed
+        system = settings.get('enterprise_mode') == 'system'
+        if self._is_enterprise() and not system:
+            # Waypoint mode makes Orbit and Panorama available in the list.
+            self.entWaypointRadio.setChecked(True)
         self.missionTypeCombo.setCurrentText(
             'Panorama' if panorama else 'Orbit (3D Model)' if orbit else 'Corridor Mapping' if corridor
             else 'Oblique Mapping' if style == 'oblique' else '2D Mapping')
+        if self._is_enterprise():
+            # Switch to System only after leaving any Waypoint-only mission type.
+            if system:
+                self.entSystemRadio.setChecked(True)
+            for combo, value in ((self.altitudeModeCombo, settings.get('altitude_mode', 'alt')),
+                                 (self.photoModeCombo, settings.get('shoot_type', 'time'))):
+                index = combo.findData(value)
+                if index >= 0:
+                    combo.setCurrentIndex(index)
         if panorama:
             (self.panoramaAreaRadio if settings.get('panorama_layout', 'points') == 'area'
              else self.panoramaPointsRadio).setChecked(True)
         self._terrain_flights = None
-        if style == 'oblique':
+        if style == 'oblique' and settings.get('enterprise_mode') != 'system':
             (self.obliqueFastRadio if settings['oblique_pattern'] == 'fast'
              else self.obliqueFullRadio).setChecked(True)
             self.obliqueNadirCheck.setChecked(settings['oblique_nadir'])
@@ -908,21 +947,16 @@ class WebsiteSyncLifecycleMixin:
         # The website mission's name becomes the Mission Name, so exports and
         # the next Update use the same name.
         self.missionNameEdit.setText(mission.get('name') or '')
-        self._select_drone(drone_name)          # switches the platform if needed
-        if self._is_enterprise():
-            system = settings.get('enterprise_mode', 'waypoint') == 'system'
-            (self.entSystemRadio if system else self.entWaypointRadio).setChecked(True)
-            for combo, value in ((self.altitudeModeCombo, settings.get('altitude_mode', 'alt')),
-                                 (self.photoModeCombo, settings.get('shoot_type', 'time'))):
-                index = combo.findData(value)
-                if index >= 0:
-                    combo.setCurrentIndex(index)
         # A multi-sensor drone (Matrice 4T) plans by the chosen sensor's code,
         # which the saved planning request keeps.
         sensors = registry.get(drone_name).available_sensors()
         request = mission.get('planning_request')
         code = request.get('drone_profile_id') if isinstance(request, dict) else None
+        code = settings.get('sensor_code', code)
         sensor = next((s for s in sensors if s.code and s.code == code), None)
+        if code == mission.get('drone_model') and sensors:
+            # The aircraft profile itself describes the default camera.
+            sensor = sensors[0]
         sensor_unknown = len(sensors) > 1 and sensor is None
         if sensor is not None:
             self._select_sensor(sensor.name)
@@ -942,7 +976,9 @@ class WebsiteSyncLifecycleMixin:
         # never handed a plan quietly different from the one on the website.
         adjusted = []
         fields = [('altitude', self.altitudeSpin, settings.get('altitude')),
-                  ('launch offset', self.launchOffsetSpin, settings.get('launch_offset_m', 0)),
+                  # Older System AGL saves included the unused ALT offset.
+                  ('launch offset', self.launchOffsetSpin,
+                   0 if self._altitude_mode() == 'agl' else settings.get('launch_offset_m', 0)),
                   ('speed', self.speedSpin, settings.get('speed')),
                   ('side overlap', self.sideOverlapSpin, settings.get('side_overlap')),
                   ('front overlap', self.frontOverlapSpin, settings.get('front_overlap')),

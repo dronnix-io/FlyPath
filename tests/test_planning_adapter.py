@@ -244,7 +244,12 @@ def _system_mission(style, drone='matrice4e', profile=None, speed=8):
         polygon = [[lat, lon] for lon, lat in line]
     else:
         # The pilot set 200 degrees; flypath.io keeps 20 (the same lines).
-        planned = planning_adapter.build_enterprise_area_request(
+        builder = planning_adapter.build_enterprise_area_request
+        if style == 'oblique':
+            builder = planning_adapter.build_enterprise_oblique_request
+            common.update(gimbal_pitch_deg=-60, shoot_type='time')
+            settings.update(oblique_pitch=-60, altitude_mode='alt', shoot_type='time')
+        planned = builder(
             exterior=exterior, margin_m=5, automatic_direction=False, direction_deg=200,
             reverse_route=True, **common)
         settings.update(direction=20.0, margin=5.0, cross_hatch=False)
@@ -260,6 +265,12 @@ def test_matrice_4t_routes_plan_and_reopen_by_their_sensor(style, profile):
     # sensor's own code; reopening it from flypath.io must accept that code.
     mission = _system_mission(style, drone='matrice4t', profile=profile, speed=6)
     assert mission['planning_result']['drone_profile_id'] == profile
+    mission['settings']['sensor_code'] = profile
+    for wrong in ('matrice4t-wide' if profile != 'matrice4t-wide' else 'matrice4t-ir', 'mini4pro', None):
+        invalid = deepcopy(mission)
+        invalid['settings']['sensor_code'] = wrong
+        with pytest.raises(ValueError, match='sensor'):
+            planning_adapter.validate_mission_provenance(invalid)
     supported, _flights = planning_adapter.validate_mission_provenance(mission)
     assert supported
 
@@ -272,7 +283,7 @@ def test_a_saved_route_for_another_drone_is_refused(drone, profile):
         planning_adapter.validate_mission_provenance(mission)
 
 
-@pytest.mark.parametrize('style', ['2d', 'corridor'])
+@pytest.mark.parametrize('style', ['2d', 'corridor', 'oblique'])
 def test_system_route_round_trips_through_the_website(style):
     # Reported: an unchanged System 2D plan failed the import check, which
     # expected ordinary 2D fields.
@@ -289,11 +300,35 @@ def test_system_route_round_trips_through_the_website(style):
 @pytest.mark.parametrize('style, key, value', [
     ('2d', 'altitude', 90), ('2d', 'shoot_type', 'time'), ('2d', 'direction', 30.0),
     ('2d', 'reverse_route', False), ('2d', 'enterprise_mode', 'waypoint'),
+    ('oblique', 'oblique_pitch', -55), ('oblique', 'mapping_style', '2d'),
     ('corridor', 'corridor_width', 60.0), ('corridor', 'front_overlap', 70),
 ])
 def test_system_route_must_match_its_saved_settings(style, key, value):
     mission = _system_mission(style)
     mission['settings'][key] = value
+    with pytest.raises(ValueError):
+        planning_adapter.validate_mission_provenance(mission)
+
+
+def test_smart_oblique_rejects_mixed_settings_and_modified_views():
+    from FlyPath.flypath_sync import validate_mission, FlypathSyncError
+    mission = _system_mission('oblique')
+    del mission['settings']['split_max_wp']
+    mission['settings']['altitude_mode'] = 'agl'
+    mission['settings']['launch_offset_m'] = 1  # Older plugins saved the unused offset.
+    validate_mission(mission)
+    assert planning_adapter.validate_mission_provenance(mission)[0]
+    for key, value in (('oblique_pitch', -81), ('oblique_pitch', -44), ('oblique_pitch', None),
+                       ('oblique_nadir', False), ('oblique_pattern', 'fast'),
+                       ('oblique_combine_passes', True), ('shoot_type', 'distance'),
+                       ('launch_offset_m', 51), ('terrain_follow', True), ('cross_hatch', True),
+                       ('split_enabled', True), ('capture_mode', 'full')):
+        changed = deepcopy(mission)
+        changed['settings'][key] = value
+        with pytest.raises(FlypathSyncError):
+            validate_mission(changed)
+    rows = mission['planning_result']['route']['waypoints']
+    next(row for row in rows if row.get('oblique_views'))['oblique_views'][0]['pitch_deg'] += 1
     with pytest.raises(ValueError):
         planning_adapter.validate_mission_provenance(mission)
 

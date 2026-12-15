@@ -16,19 +16,21 @@ settings always describe the first ring. A single-ring mission omits
 `orbit_rings` and retains the v1.2.0 request shape. Existing 2D polygons and
 corridor lines keep their representations.
 
-Orbit missions use a curved path without terrain follow or cross-hatching.
-The plugin can add terrain-follow heights to an orbit, but it does not sync
-those missions: the website would plan them flat.
+Orbit missions use a curved path without cross-hatching. The plugin also syncs
+terrain-following Orbit missions with their saved route, `terrain_follow`,
+`launch_offset_m` and `takeoff_reference`. It advertises `orbit-terrain-v1` in
+`X-FlyPath-Sync-Capabilities` so older clients do not change these missions.
+Local export still needs an elevation source to calculate terrain heights.
+
 `split_enabled` and `split_count` describe the actual `planning_request.split`
 intent, including when the UI split checkbox is on but the planned route fits
 one flight. On import, a checked split preference with count 1 may also accompany
 an unsplit request. `planning_request` and `planning_result` retain the public engine
 contract, ordered flight slices, per-waypoint headings, and ring heights and
-camera tilts. Consumer DJI Fly profiles are supported; enterprise mapping
-export cannot represent this route. Saved routes retain their provenance until
-explicit regeneration.
+camera tilts. Consumer DJI Fly and enterprise Pilot 2 Waypoint profiles are
+supported. Enterprise System mode does not offer Orbit. Saved routes retain
+their provenance until explicit regeneration.
 
 Engine v1.3.0 adds orbits of up to 3 rings, flown in order, and splits them
 into flights. The plugin sends a split request only when the orbit needs it or
-the pilot asks for more flights. The website must support this sync schema
-before deploying a plugin that sends multi-ring or split orbits.
+the pilot asks for more flights.

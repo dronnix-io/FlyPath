@@ -278,21 +278,30 @@ def validate_mission(mission):
                 raise ValueError()
         if 'oblique_combine_passes' in settings and settings.get('mapping_style') != 'oblique':
             raise ValueError()
-        # A DJI Pilot 2 System route: 2D or corridor, with its altitude and
-        # photo modes; Waypoint mode plans like a consumer mission.
-        if (('altitude_mode' in settings or 'shoot_type' in settings)
-                and settings.get('enterprise_mode') != 'system'):
+        system = settings.get('enterprise_mode') == 'system'
+        if settings.get('enterprise_mode') == 'waypoint' and settings.get('capture_mode') != 'full':
             raise ValueError()
-        if (settings.get('enterprise_mode') == 'system'
-                and settings.get('mapping_style', '2d') not in ('2d', 'corridor')):
+        if ('altitude_mode' in settings or 'shoot_type' in settings) and not system:
+            raise ValueError()
+        if system and settings.get('mapping_style', '2d') not in ('2d', 'corridor', 'oblique'):
             raise ValueError()
         if settings.get('mapping_style') == 'oblique':
-            if (settings.get('oblique_pattern') not in ('fast', 'full')
-                    or type(settings.get('oblique_nadir')) is not bool
-                    or not -85 <= settings.get('oblique_pitch', 0) <= -20
-                    or settings.get('terrain_follow') or settings.get('cross_hatch')
+            if (settings.get('terrain_follow') or settings.get('cross_hatch')
                     or (mission.get('waypoints') and not (
                         mission.get('planning_request') and mission.get('planning_result')))):
+                raise ValueError()
+            pitch = settings.get('oblique_pitch')
+            if type(pitch) not in (int, float):
+                raise ValueError()
+            if system:
+                if (not -80 <= pitch <= -45 or settings.get('split_enabled')
+                        or settings.get('shoot_type', 'time') != 'time'
+                        or settings.get('capture_mode', 'semi') != 'semi'
+                        or {'oblique_pattern', 'oblique_nadir', 'oblique_combine_passes'} & settings.keys()):
+                    raise ValueError()
+            elif (settings.get('oblique_pattern') not in ('fast', 'full')
+                  or type(settings.get('oblique_nadir')) is not bool
+                  or not -85 <= pitch <= -20):
                 raise ValueError()
         if settings.get('mapping_style') == 'orbit':
             rings = settings.get('orbit_rings')

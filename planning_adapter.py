@@ -561,15 +561,29 @@ def _saved_profile_id(mission, request):
 def validate_mission_provenance(mission):
     """Validate a saved plan once and return its compatibility and flights."""
     result = mission.get('planning_result')
-    if not result:
-        return None
     request = mission.get('planning_request')
     settings = mission.get('settings') or {}
+    if 'sensor_code' in settings:
+        model = mission.get('drone_model')
+        sensors = next((entry.get('sensors', ()) for entry in load_drone_profiles().values()
+                        if entry.get('website_code') == model), ())
+        code = settings['sensor_code']
+        if not isinstance(code, str) or not any(sensor.get('code') == code for sensor in sensors):
+            raise ValueError('This sensor does not belong to the selected aircraft.')
+        if isinstance(request, dict) and request:
+            planned = request.get('drone_profile_id')
+            if planned != code and not (planned == model and sensors[0]['code'] == code):
+                raise ValueError('The saved sensor does not match the planned route.')
+    if not result:
+        return None
     # The website may omit fixed defaults; its waypoint limit can vary by policy.
     split_request = request.get('split') if isinstance(request, dict) else None
     split_max_wp = settings.get('split_max_wp',
                                 split_request.get('max_waypoints_per_flight')
                                 if isinstance(split_request, dict) else None)
+    if split_max_wp is None and settings.get('enterprise_mode') == 'system' and 'split_max_wp' not in settings:
+        # System routes have no split request or configurable per-flight cap.
+        split_max_wp = _waypoint_cap(mission.get('drone_model'))
     if type(split_max_wp) is not int or not 2 <= split_max_wp <= _waypoint_cap(mission.get('drone_model')):
         raise ValueError('The saved maximum waypoint count is invalid.')
     finish_action = settings.get('finish_action', 'goHome')
@@ -735,7 +749,8 @@ def validate_mission_provenance(mission):
             'finish_action': WEBSITE_FINISH_ACTIONS.get(finish_action),
             'cross_hatch': bool(settings.get('cross_hatch')),
             'reverse_route': bool(settings.get('reverse_route')),
-            'terrain_follow': bool(settings.get('terrain_follow')),
+            # Waypoint 2D samples the flown photo positions after planning.
+            'terrain_follow': bool(settings.get('terrain_follow')) and settings.get('enterprise_mode') != 'waypoint',
         }
         if oblique:
             if settings.get('terrain_follow') or settings.get('cross_hatch'):
@@ -797,21 +812,22 @@ def validate_mission_provenance(mission):
 ENTERPRISE_SYSTEM_OPERATIONS = {
     '2d': 'plan_enterprise_area',
     'corridor': 'plan_enterprise_strip',
+    'oblique': 'plan_enterprise_oblique',
 }
 
 
 def _validate_system_request(mission, request, settings):
-    """A saved DJI Pilot 2 System route (area or linear) against the mission
+    """A saved DJI Pilot 2 System route against the mission
     settings it was saved with. Its request has its own fields: no split,
     turn style, cross-hatch or terrain follow."""
     style = settings.get('mapping_style', '2d')
     if style not in ENTERPRISE_SYSTEM_OPERATIONS:
-        raise ValueError('flypath.io stores DJI Pilot 2 System routes for 2D and corridor only.')
+        raise ValueError('flypath.io stores DJI Pilot 2 System routes for 2D, corridor and Smart Oblique only.')
     if settings.get('enterprise_mode') != 'system':
         raise ValueError('The saved System route does not match the mission settings.')
     expected = {
         'operation': ENTERPRISE_SYSTEM_OPERATIONS[style],
-        'mapping_style': style,
+        'mapping_style': '2d' if style == 'oblique' else style,
         'drone_profile_id': _saved_profile_id(mission, request),
         'altitude_m': settings.get('altitude'),
         'speed_m_s': settings.get('speed'),
@@ -820,6 +836,8 @@ def _validate_system_request(mission, request, settings):
         'capture': {'mode': 'dji_interval', 'shoot_type': settings.get('shoot_type', 'time'),
                     'front_overlap_ratio': _ratio(settings.get('front_overlap'))},
     }
+    if style == 'oblique':
+        expected['gimbal_pitch_deg'] = settings.get('oblique_pitch')
     geometry = mission.get('polygon') or []
     if style == 'corridor':
         half = settings.get('corridor_width')
