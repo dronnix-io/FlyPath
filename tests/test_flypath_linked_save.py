@@ -126,7 +126,7 @@ def test_linked_save():
 
 
 def _concurrent_save(*, linked=True, failure=None, reset_local=False,
-                     change_account=True, replace_link=False):
+                     change_account=True, replace_link=False, edit_local=False):
     """Change the UI state while the real website worker is waiting."""
     package = Path(__file__).resolve().parents[1].name
     try:
@@ -173,6 +173,10 @@ def _concurrent_save(*, linked=True, failure=None, reset_local=False,
         elif replace_link:
             planner._remember_website_mission(
                 {'id': 99, 'revision': 4, 'name': 'Different mission', 'project_id': 2})
+        elif edit_local:
+            planner._sync_edit_generation = object()
+            planner._missions = [[2]]
+            planner.missionNameEdit.setText('Newer local name')
         elif change_account:
             credentials['token'] = 'token-b'
         released.set()
@@ -251,6 +255,37 @@ def test_linked_save_applies_success_when_context_is_unchanged():
     state.update.assert_called_once()
     state.question.assert_called_once()
     state.save_token.assert_not_called()
+
+
+def test_linked_save_keeps_edits_and_advances_revision():
+    state = _concurrent_save(change_account=False, edit_local=True)
+    assert state.saved is True
+    assert state.planner._website_link['id'] == 7
+    assert state.planner._website_link['revision'] == 2
+    assert state.planner._missions == [[2]]
+    assert state.planner.missionNameEdit.text() == 'Newer local name'
+    state.question.assert_not_called()
+    assert any('Save again' in str(arg) for call in state.information.call_args_list
+               for arg in call.args)
+    package = Path(__file__).resolve().parents[1].name
+    controller = importlib.import_module(package + '.website_sync_controller')
+    with patch.object(controller.flypath_sync, 'load_token', return_value='token-a'), \
+         patch.object(controller.flypath_sync, 'load_base_url', return_value='https://example.test'), \
+         patch.object(controller.flypath_sync, 'update_mission', return_value={
+             'id': 7, 'revision': 3, 'name': 'Newer local name'}) as update, \
+         patch.object(controller.QMessageBox, 'question', return_value=controller._MB_NO):
+        assert state.planner._on_send_to_website()
+    assert update.call_args.args[3] == 2
+
+
+def test_first_save_keeps_edits_and_links_created_mission():
+    state = _concurrent_save(linked=False, change_account=False, edit_local=True)
+    assert state.saved is True
+    assert state.planner._website_link['id'] == 7
+    assert state.planner._website_link['revision'] == 1
+    assert state.planner.missionNameEdit.text() == 'Newer local name'
+    state.create.assert_called_once()
+    state.question.assert_not_called()
 
 
 def test_linked_save_discards_success_after_link_replacement():

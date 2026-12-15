@@ -132,7 +132,11 @@ def test_delayed_load_cannot_replace_reset_edited_or_unloaded_planner():
                 assert not planner._on_load_from_website(42), change
                 assert planner._website_link is None
                 apply.assert_not_called()
-                notice.assert_not_called()
+                if change == planner.altitudeSpin.stepUp:
+                    assert 'cancelled' in notice.call_args.args[2].lower()
+                    notice.reset_mock()
+                else:
+                    notice.assert_not_called()
                 assert QApplication.overrideCursor() is None
             assert get.call_count == 4
     finally:

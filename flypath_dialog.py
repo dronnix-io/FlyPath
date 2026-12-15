@@ -2817,7 +2817,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self.exportBtn.clicked.connect(self._on_export)
 
     def _on_param_changed(self):
-        self._sync_generation = object()
+        self._sync_edit_generation = object()
         if self._planning.settings_changed():
             self.previewBtn.setText('Regenerate on Map')
             self._update_gsd()

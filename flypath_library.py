@@ -345,7 +345,7 @@ class MissionLibrary(QWidget):
         except flypath_sync.FlypathSyncError as exc:
             error = str(exc)
         finally:
-            self.planner._sync_generation = object()
+            self.planner._sync_connection_generation = object()
             self.planner._website_link = None
             self.planner._sync_incompatible = False
             self.missions.clear()
@@ -384,7 +384,7 @@ class MissionLibrary(QWidget):
         self.status.setText('Loading missions…')
         library = self.planner._run_web(
             'FlyPath mission library',
-            lambda token: flypath_sync.list_library(origin, token))
+            lambda token: flypath_sync.list_library(origin, token), scope_only=True)
         if getattr(self.planner, '_sync_closed', False):
             return
         if library is not None:
