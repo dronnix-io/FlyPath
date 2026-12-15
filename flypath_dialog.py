@@ -3065,6 +3065,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                               ent_system and kind != 'oblique')
         self._set_row_visible(self._route_form, self.altitudeModeCombo,
                               ent_system and kind in ('2d', 'oblique', 'corridor'))
+        self.launchOffsetSpin.setEnabled(self._altitude_mode() != 'agl')
 
         splitting = not ent_system and kind != 'panorama'
         self._set_row_visible(self._organizer_form, self.splitCheck, splitting)

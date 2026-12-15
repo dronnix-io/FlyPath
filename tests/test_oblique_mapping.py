@@ -305,7 +305,9 @@ def test_smart_oblique_sync_restores_pilot_views_and_pitch():
             assert not adjusted and not note
             assert planner._sensor_name() == 'Wide'
             assert planner._planning.export_issue() is None
+            planner.launchOffsetSpin.setValue(8)
             planner.altitudeModeCombo.setCurrentIndex(planner.altitudeModeCombo.findData('agl'))
+            assert not planner.launchOffsetSpin.isEnabled()
             from unittest.mock import patch
             with patch.object(planner._terrain, 'sample', return_value=125.0):
                 planner._on_preview()
@@ -313,7 +315,12 @@ def test_smart_oblique_sync_restores_pilot_views_and_pitch():
                 sync.validate_mission(terrain)
                 assert terrain['settings']['altitude_mode'] == 'agl'
                 assert terrain['settings']['terrain_tolerance'] == planner.terrainToleranceSpin.value()
+                assert terrain['settings']['launch_offset_m'] == 0
+                terrain['settings']['launch_offset_m'] = 8  # Legacy System AGL save.
+                sync.validate_mission(terrain)
                 planner._apply_website_mission(terrain)
+                assert planner.launchOffsetSpin.value() == 0
+                assert planner._website_payload('Reopened')['settings']['launch_offset_m'] == 0
                 assert planner._terrain_flights[0]['ground'][0] == 125
                 assert planner._planning.export_issue() is None
 
@@ -321,6 +328,7 @@ def test_smart_oblique_sync_restores_pilot_views_and_pitch():
             # terrain locally at the planned photo positions.
             planner.entWaypointRadio.setChecked(True)
             planner.missionTypeCombo.setCurrentText('2D Mapping')
+            assert planner.launchOffsetSpin.isEnabled()
             planner._set_survey_polygon(QgsGeometry.fromWkt(AREA_WKT),
                                         QgsCoordinateReferenceSystem('EPSG:4326'))
             with patch.object(planner._terrain, 'sample', return_value=125.0):

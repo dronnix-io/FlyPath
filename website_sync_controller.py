@@ -959,7 +959,9 @@ class WebsiteSyncLifecycleMixin:
         # never handed a plan quietly different from the one on the website.
         adjusted = []
         fields = [('altitude', self.altitudeSpin, settings.get('altitude')),
-                  ('launch offset', self.launchOffsetSpin, settings.get('launch_offset_m', 0)),
+                  # Older System AGL saves included the unused ALT offset.
+                  ('launch offset', self.launchOffsetSpin,
+                   0 if self._altitude_mode() == 'agl' else settings.get('launch_offset_m', 0)),
                   ('speed', self.speedSpin, settings.get('speed')),
                   ('side overlap', self.sideOverlapSpin, settings.get('side_overlap')),
                   ('front overlap', self.frontOverlapSpin, settings.get('front_overlap')),
