@@ -119,6 +119,11 @@ def test_delayed_load_cannot_replace_reset_edited_or_unloaded_planner():
     canvas = QgsMapCanvas()
     planner = module.FlyPathDialog(SimpleNamespace(mapCanvas=lambda: canvas))
     sync = controller.flypath_sync
+
+    def change_rc_lost_action():
+        combo = planner.rcLostActionCombo
+        combo.setCurrentIndex((combo.currentIndex() + 1) % combo.count())
+
     try:
         with patch.object(planner, '_web_token', return_value='fake'), \
              patch.object(sync, 'load_base_url', return_value='https://example.test'), \
@@ -126,19 +131,20 @@ def test_delayed_load_cannot_replace_reset_edited_or_unloaded_planner():
              patch.object(sync, 'get_mission', return_value={'id': 42}) as get, \
              patch.object(planner, '_apply_website_mission', return_value=([], '')) as apply, \
              patch.object(controller.QMessageBox, 'information') as notice:
-            for change in (planner._forget_website_mission, planner._on_clear_preview,
-                           planner.altitudeSpin.stepUp, planner.cleanup):
+            edits = (planner.altitudeSpin.stepUp, planner.launchOffsetSpin.stepUp, change_rc_lost_action)
+            changes = (planner._forget_website_mission, planner._on_clear_preview, *edits, planner.cleanup)
+            for change in changes:
                 QTimer.singleShot(0, change)
                 assert not planner._on_load_from_website(42), change
                 assert planner._website_link is None
                 apply.assert_not_called()
-                if change == planner.altitudeSpin.stepUp:
+                if change in edits:
                     assert 'cancelled' in notice.call_args.args[2].lower()
                     notice.reset_mock()
                 else:
                     notice.assert_not_called()
                 assert QApplication.overrideCursor() is None
-            assert get.call_count == 4
+            assert get.call_count == len(changes)
     finally:
         planner.close()
         canvas.close()
