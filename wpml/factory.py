@@ -1,28 +1,22 @@
-"""
-wpml/factory.py
----------------
-Chooses the mission writer for a drone by its category and delegates.
+"""Choose a supported DJI format and save engine-generated WPML."""
 
-This is the single branch point between output formats: consumer drones use the
-DJI Fly waypoint writer today, and enterprise (DJI Pilot 2) formats plug in here
-later without touching the consumer path.
-"""
+from .base import save_kmz
 
-from . import consumer
-from . import enterprise
+try:
+    from ..flypath_engine.wpml import export_kmz
+except ImportError:  # Standalone imports in the pure-Python test suite.
+    from flypath_engine.wpml import export_kmz
 
-_WRITERS = {
-    'consumer': consumer.write,
-    'enterprise': enterprise.write,
-}
+
+_WRITERS = {'consumer': export_kmz, 'enterprise': export_kmz}
 
 
 def write_mission(drone, spec, filepath):
-    """Write `spec` as a mission for `drone` to `filepath`, picking the writer
-    by drone.category. Raises ValueError for a category with no writer."""
-    writer = _WRITERS.get(drone.category)
-    if writer is None:
+    """Export a mission for a registered drone, then replace the file atomically."""
+    if drone.category not in _WRITERS:
         raise ValueError(
             f'No mission writer for drone category {drone.category!r} '
             f'({drone.name}).')
-    writer(drone, spec, filepath)
+    if not drone.website_code:
+        raise ValueError(f'No engine profile for drone {drone.name!r}.')
+    save_kmz(filepath, export_kmz(drone.website_code, spec))

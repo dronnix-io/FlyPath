@@ -13,7 +13,7 @@ Important areas:
 - `flypath.py`, `flypath_dialog.py`: plugin entry point and main panel.
 - `planning_adapter.py`, `flypath_engine/`: adapter and generated, ignored engine source.
 - `flypath_sync.py`, `flypath_library.py`, `flypath_credentials.py`: public website-sync client and credential storage.
-- `wpml/`: consumer/enterprise KMZ serialization.
+- `wpml/`: engine WPML adapter and atomic KMZ saves.
 - `hardware/`: drone registry.
 - `tests/`: pure-Python and QGIS-adjacent tests.
 - `tools/`: engine vendoring, checks, and ZIP packaging.
@@ -39,7 +39,7 @@ Build the plugin ZIP with `python tools/build_plugin.py`; it fetches the pinned 
 
 ## Conventions and safety
 
-Use `qgis.PyQt` imports and preserve Qt 5/Qt 6 compatibility. Keep planning calculations in the shared engine; plugin code owns QGIS UI, map state, sync, and KMZ serialization. Update `flypath-engine.json` and run `tools/vendor_engine.py`; commit the pin, not the generated engine copy.
+Use `qgis.PyQt` imports and preserve Qt 5/Qt 6 compatibility. Keep planning calculations in the shared engine; plugin code owns QGIS UI, map state, sync, and KMZ file delivery. The engine serializes WPML. Update `flypath-engine.json` and run `tools/vendor_engine.py`; commit the pin, not the generated engine copy.
 
 Normally leave generated or local artifacts alone: `dist/`, `__pycache__/`, `.pytest_cache/`, `.scratch/`, `symbology-style.db`, and built ZIP files. Do not expose tokens, local settings, private service URLs, or private website implementation details. Never log or persist plaintext plugin tokens.
 

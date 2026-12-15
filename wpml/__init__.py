@@ -1,4 +1,4 @@
-"""DJI WPML mission writers. `write_mission` picks the right format for a drone;
+"""DJI WPML adapter. `write_mission` saves the engine's serialized KMZ;
 `MissionSpec` carries the mission inputs."""
 
 from .base import MissionSpec

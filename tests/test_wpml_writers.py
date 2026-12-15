@@ -77,6 +77,27 @@ def test_factory_rejects_unknown_category():
         pass
 
 
+def test_factory_uses_the_drone_profile_code():
+    drone = registry.get('DJI Mini 4 Pro')
+    spec = _spec()
+    with patch('wpml.factory.export_kmz', return_value=b'kmz bytes') as export:
+        path = _write(drone, spec)
+    export.assert_called_once_with(drone.website_code, spec)
+    with open(path, 'rb') as saved:
+        assert saved.read() == b'kmz bytes'
+
+
+def test_factory_rejects_drone_without_engine_profile():
+    from dataclasses import replace
+    drone = replace(registry.get('DJI Mini 4 Pro'), website_code=None)
+    try:
+        _write(drone, _spec())
+    except ValueError as exc:
+        assert 'engine profile' in str(exc)
+    else:
+        raise AssertionError('drone without an engine profile must be rejected')
+
+
 def test_failed_replace_preserves_existing_kmz():
     with tempfile.TemporaryDirectory() as directory:
         path = os.path.join(directory, 'mission.kmz')
