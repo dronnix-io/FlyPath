@@ -455,7 +455,7 @@ class WebsiteSyncLifecycleMixin:
                 # DJI Pilot 2 lays out the route: its altitude and photo modes
                 # and front overlap are the pilot's settings.
                 settings.update(altitude_mode=self._altitude_mode(),
-                                shoot_type='time' if kind == 'oblique' else self._photo_mode(),
+                                shoot_type=self._photo_mode(),
                                 front_overlap=self.frontOverlapSpin.value())
         if (self.terrainFollowCheck.isChecked() or settings.get('altitude_mode') == 'agl') and kind != 'panorama':
             settings['terrain_tolerance'] = round(self.terrainToleranceSpin.value(), 1)
@@ -668,7 +668,12 @@ class WebsiteSyncLifecycleMixin:
         state = {name: getattr(self, name) for name in set(state_names)
                  if hasattr(self, name)}
         planning = self._planning.__dict__.copy()
+        sensor = self._sensor_name()
+        state['_max_waypoints_enterprise'] = self._is_enterprise()
+        state['_split_off_for_system'] = getattr(self, '_split_off_for_system', False)
         controls = (
+            'platformConsumerRadio', 'platformEnterpriseRadio', 'entSystemRadio', 'entWaypointRadio',
+            'altitudeModeCombo', 'photoModeCombo',
             'autoDirectionBtn', 'missionTypeCombo', 'droneModelCombo',
             'captureFullRadio', 'captureSemiRadio', 'pathCurvedRadio',
             'pathStraightRadio', 'finishActionCombo', 'rcLostActionCombo',
@@ -707,7 +712,7 @@ class WebsiteSyncLifecycleMixin:
         combo_items = {name: [(getattr(self, name).itemText(i),
                                getattr(self, name).itemData(i))
                               for i in range(getattr(self, name).count())]
-                       for name in ('layerCombo', 'featureCombo', 'splitPartCombo',
+                       for name in ('missionTypeCombo', 'layerCombo', 'featureCombo', 'splitPartCombo',
                                     'orbitRingCombo')}
         form_labels = []
         for form in (self._flight_form, self._organizer_form, self._route_form,
@@ -717,7 +722,7 @@ class WebsiteSyncLifecycleMixin:
                 if label is not None and label not in [item[0] for item in form_labels]:
                     form_labels.append((label, label.text(), label.isHidden()))
         labels = {name: getattr(self, name).text() for name in (
-            'flightTimeLabel', 'distanceLabel', 'photosLabel', 'waypointsLabel',
+            'missionNameEdit', 'flightTimeLabel', 'distanceLabel', 'photosLabel', 'waypointsLabel',
             'linesLabel', 'batteriesLabel', 'coverageLabel', 'corridorLengthLabel',
             'frontOverlapStatLabel', 'areaLabel', 'infoBar', 'previewBtn',
             'showTakeoffZoneBtn', 'showContoursBtn', 'editPolygonBtn',
@@ -761,9 +766,16 @@ class WebsiteSyncLifecycleMixin:
                 for name, (minimum, maximum) in ranges.items():
                     getattr(self, name).setRange(minimum, maximum)
                 for name, (getter, value) in widgets.items():
+                    if name == 'droneModelCombo':
+                        # Restore the platform's aircraft list before applying its saved index.
+                        self._fill_drone_combo()
                     setter = {'isChecked': 'setChecked', 'value': 'setValue',
                               'currentIndex': 'setCurrentIndex'}[getter]
                     getattr(getattr(self, name), setter)(value)
+                self._refresh_sensor_buttons()
+                for button in self._sensorButtons:
+                    if button.text() == sensor:
+                        button.setChecked(True)
                 for name, (hidden, enabled) in appearance.items():
                     widget = getattr(self, name)
                     widget.setHidden(hidden)
@@ -905,17 +917,22 @@ class WebsiteSyncLifecycleMixin:
         # not optimise the imported heading against the previous survey area.
         self.autoDirectionBtn.setChecked(False)
         self._select_drone(drone_name)          # switches the platform if needed
+        system = settings.get('enterprise_mode') == 'system'
+        if self._is_enterprise() and not system:
+            # Waypoint mode makes Orbit and Panorama available in the list.
+            self.entWaypointRadio.setChecked(True)
+        self.missionTypeCombo.setCurrentText(
+            'Panorama' if panorama else 'Orbit (3D Model)' if orbit else 'Corridor Mapping' if corridor
+            else 'Oblique Mapping' if style == 'oblique' else '2D Mapping')
         if self._is_enterprise():
-            system = settings.get('enterprise_mode', 'waypoint') == 'system'
-            (self.entSystemRadio if system else self.entWaypointRadio).setChecked(True)
+            # Switch to System only after leaving any Waypoint-only mission type.
+            if system:
+                self.entSystemRadio.setChecked(True)
             for combo, value in ((self.altitudeModeCombo, settings.get('altitude_mode', 'alt')),
                                  (self.photoModeCombo, settings.get('shoot_type', 'time'))):
                 index = combo.findData(value)
                 if index >= 0:
                     combo.setCurrentIndex(index)
-        self.missionTypeCombo.setCurrentText(
-            'Panorama' if panorama else 'Orbit (3D Model)' if orbit else 'Corridor Mapping' if corridor
-            else 'Oblique Mapping' if style == 'oblique' else '2D Mapping')
         if panorama:
             (self.panoramaAreaRadio if settings.get('panorama_layout', 'points') == 'area'
              else self.panoramaPointsRadio).setChecked(True)

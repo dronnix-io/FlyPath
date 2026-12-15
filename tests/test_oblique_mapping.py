@@ -272,6 +272,12 @@ def test_smart_oblique_sync_restores_pilot_views_and_pitch():
             settings = mission['settings']
             assert settings['oblique_pitch'] == -60
             assert settings['shoot_type'] == 'time'
+            with tempfile.TemporaryDirectory() as folder:
+                path = str(Path(folder) / 'smart.kmz')
+                dialog.mission_export.write_kmz(
+                    path, planner._export_settings(), planner._waypoints, 'Smart Oblique')
+                with zipfile.ZipFile(path) as archive:
+                    assert b'<wpml:shootType>time</wpml:shootType>' in archive.read('wpmz/template.kml')
             assert not {'oblique_nadir', 'oblique_pattern', 'oblique_combine_passes'} & settings.keys()
             assert mission['planning_request']['operation'] == 'plan_enterprise_oblique'
             views = deepcopy(planner._dji_route()['oblique_points'])
@@ -283,8 +289,27 @@ def test_smart_oblique_sync_restores_pilot_views_and_pitch():
             planner._select_sensor('Wide')
             planner._apply_website_mission(thermal)
             assert planner._sensor_name() == 'IR'
-            planner._select_drone('DJI Mini 4 Pro')
-            planner.missionTypeCombo.setCurrentText('2D Mapping')
+
+            def check_failed_import(incoming):
+                def snapshot():
+                    return (planner.missionNameEdit.text(), planner._is_enterprise(),
+                            planner.droneModelCombo.currentText(), planner._sensor_name(),
+                            planner._enterprise_mode(), planner._mission_kind(),
+                            planner.altitudeModeCombo.currentData(), planner.photoModeCombo.currentData(),
+                            planner._website_settings(), planner._planning.result)
+                before = snapshot()
+                with patch.object(planner, '_restore_imported_route', side_effect=RuntimeError('test failure')):
+                    with unittest.TestCase().assertRaisesRegex(sync.FlypathSyncError, 'test failure'):
+                        planner._apply_website_mission(incoming)
+                assert snapshot() == before
+
+            consumer = {'name': 'Consumer', 'drone_model': 'mini4pro',
+                        'settings': {'altitude': 80}, 'polygon': mission['polygon']}
+            check_failed_import(consumer)
+            planner._apply_website_mission(consumer)
+            planner.entWaypointRadio.setChecked(True)
+            planner.missionTypeCombo.setCurrentText('Orbit (3D Model)')
+            check_failed_import(mission)
             adjusted, note = planner._apply_website_mission(mission)
             assert not adjusted and not note
             assert planner._enterprise_system() and planner._mission_kind() == 'oblique'
@@ -308,7 +333,6 @@ def test_smart_oblique_sync_restores_pilot_views_and_pitch():
             planner.launchOffsetSpin.setValue(8)
             planner.altitudeModeCombo.setCurrentIndex(planner.altitudeModeCombo.findData('agl'))
             assert not planner.launchOffsetSpin.isEnabled()
-            from unittest.mock import patch
             with patch.object(planner._terrain, 'sample', return_value=125.0):
                 planner._on_preview()
                 terrain = planner._website_payload('Terrain')
@@ -334,6 +358,11 @@ def test_smart_oblique_sync_restores_pilot_views_and_pitch():
             with patch.object(planner._terrain, 'sample', return_value=125.0):
                 planner.terrainFollowCheck.setChecked(True)
                 planner._on_preview()
+                ground = [flight['ground'] for flight in planner._terrain_flights]
+                assert planner._preview_ground == ground
+                with patch.object(planner, '_redraw_preview_layers') as redraw:
+                    planner._sync_preview()
+                assert redraw.call_args.args[2] == ground
                 waypoint = planner._website_payload('Waypoint')
                 sync.validate_mission(waypoint)
                 assert waypoint['settings']['enterprise_mode'] == 'waypoint'

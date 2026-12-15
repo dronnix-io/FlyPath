@@ -3034,6 +3034,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
     def _photo_mode(self):
         """Pilot 2 shootType for System mode: 'time' or 'distance'."""
+        if self._enterprise_system() and self._mission_kind() == 'oblique':
+            return 'time'
         return self.photoModeCombo.currentData() or 'time'
 
     def _apply_platform_layout(self):
@@ -4146,7 +4148,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             margin_m=self.marginSpin.value(),
             automatic_direction=self.autoDirectionBtn.isChecked(),
             direction_deg=self.directionSpin.value(),
-            shoot_type='time',
+            shoot_type=self._photo_mode(),
             finish_action=self.finishActionCombo.currentText(),
             reverse_route=self.reverseRouteCheck.isChecked(),
         )
@@ -4792,10 +4794,9 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             waypoints, shot_spacing_m = result
             if self._uses_shared_planning() and self._planning.result:
                 heights = self._terrain_preview_heights()
-                grounds = (self._terrain_flights if self._mission_kind() == 'corridor'
-                           else None)
+                grounds = self._terrain_preview_ground()
                 missions_h = [(part, heights[index] if heights else None,
-                               grounds[index]['ground'] if grounds else None)
+                               grounds[index] if grounds else None)
                               for index, part in enumerate(self._missions)]
             else:
                 missions_h = self._missions_with_heights(
@@ -4838,11 +4839,16 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                 self.speedSpin.value() * self.photoIntervalSpin.value(), 0.5)
             self._gen_elevations = self._live_elevations
         heights = self._terrain_preview_heights() if shared else self._live_heights
-        ground = ([plan['ground'] for plan in self._terrain_flights]
-                  if shared and self._mission_kind() == 'corridor' and self._terrain_flights
-                  else None if shared else self._live_ground)
+        ground = self._terrain_preview_ground() if shared else self._live_ground
         self._redraw_preview_layers(missions, heights, ground)
         self._show_corridor_band()   # keep the overlay in sync with the buffer
+
+    def _terrain_preview_ground(self):
+        if self._mission_kind() == 'corridor' or (
+                self._mission_kind() == '2d' and not self._enterprise_system()):
+            if self._terrain_flights:
+                return [flight['ground'] for flight in self._terrain_flights]
+        return None
 
     def _terrain_preview_heights(self):
         """Each flight's terrain heights for the
