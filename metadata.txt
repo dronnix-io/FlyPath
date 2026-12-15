@@ -3,8 +3,17 @@ name=FlyPath
 qgisMinimumVersion=3.34
 qgisMaximumVersion=4.99
 description=Generate DJI WPML KMZ mission files for 2D, oblique, corridor, orbit (3D model) and panorama drone missions directly from QGIS
-version=6.1.0
-changelog=6.1.0 - New enterprise drone: the DJI Matrice 4T with DJI Pilot 2 on the DJI RC Plus 2.
+version=6.2.0
+changelog=6.2.0 - Enterprise missions save to and reopen from flypath.io with their Pilot 2
+    mode, sensor and terrain settings: System 2D, Corridor and Smart Oblique, and Waypoint 2D,
+    Corridor, Orbit, Oblique and Panorama. Launch Offset is not used in System AGL (terrain
+    follow), so the field is turned off there, and older System AGL missions open with it at 0.
+    Smart Oblique always takes timed photos. Website sync is safer when something changes
+    while a request runs: a late reply after switching or disconnecting the account is
+    ignored, a save made while you edit the plan stays linked and asks you to save again, My
+    missions keeps loading while you edit, and a load stops with a message if you edit during
+    the download. A failed import puts the panel back as it was. Planning engine 2.4.1.
+    6.1.0 - New enterprise drone: the DJI Matrice 4T with DJI Pilot 2 on the DJI RC Plus 2.
     Sensor picks the camera: Wide, IR (thermal) or Wide + IR, which plans by the thermal camera
     so both keep their overlap. Wide plans with the 12 MP photos Pilot 2 maps with (GSD 3.56
     cm/px at 100 m). System and Waypoint missions for all three sensors were checked in Pilot 2
