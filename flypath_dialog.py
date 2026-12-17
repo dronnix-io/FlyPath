@@ -179,7 +179,8 @@ def _waypoint_sources(originals, points):
 
 
 def _motion(drone):
-    """The drone's DJI Pilot 2 waypoint motion, (acceleration m/s2, stop s)."""
+    """The drone's DJI Pilot 2 waypoint motion, (acceleration m/s2, stop s,
+    minimum per photo point s)."""
     return drone.waypoint_motion or DEFAULT_MOTION
 
 

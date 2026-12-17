@@ -257,10 +257,14 @@ def test_waypoint_routes_offer_wide_ir_where_pilot2_does():
     assert m4e.available_sensors(waypoint=True) == (m4e.camera,)
 
 
-def test_matrice_30_carries_its_pilot2_waypoint_motion():
+def test_drones_carry_their_pilot2_waypoint_motion():
     # DJI Pilot 2 times Matrice 30 and 30T waypoint legs at 2.0 m/s2 with a
-    # 1.31 s stop (RC Plus 2, 2026-12-17); the others keep 3.8 m/s2 and 1.7 s.
+    # 1.31 s stop and at least 7.98 s per photo point, and Matrice 4D and 4TD
+    # legs at 2.56 m/s2, 1.59 s and 6.98 s (RC Plus 2, 2026-12-17); the others
+    # keep 3.8 m/s2, 1.7 s and 5.85 s.
     for name in ('DJI Matrice 30', 'DJI Matrice 30T'):
-        assert registry.get(name).waypoint_motion == (2.0, 1.31), name
-    for name in ('DJI Matrice 4E', 'DJI Mavic 3E', 'DJI Matrice 3D', 'DJI Mini 4 Pro'):
-        assert registry.get(name).waypoint_motion == (3.8, 1.7), name
+        assert registry.get(name).waypoint_motion == (2.0, 1.31, 7.98), name
+    for name in ('DJI Matrice 4D', 'DJI Matrice 4TD'):
+        assert registry.get(name).waypoint_motion == (2.56, 1.59, 6.98), name
+    for name in ('DJI Matrice 4E', 'DJI Matrice 4T', 'DJI Mavic 3E', 'DJI Matrice 3D', 'DJI Mini 4 Pro'):
+        assert registry.get(name).waypoint_motion == (3.8, 1.7, 5.85), name

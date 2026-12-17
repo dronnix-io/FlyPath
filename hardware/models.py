@@ -107,10 +107,10 @@ class Drone:
     # (`camera`). Multi-sensor enterprise drones (Matrice 4T, Mavic 3M) list
     # each capture option; `camera` is always the first one.
     sensors: tuple = ()
-    # DJI Pilot 2's waypoint motion, (acceleration m/s2, stop s), from the
-    # engine (flight_accounting.waypoint_motion): the shared rule, or the
-    # profile's own pilot2_timing (Matrice 30 and 30T). None means the shared
-    # rule.
+    # DJI Pilot 2's waypoint motion, (acceleration m/s2, stop s, minimum per
+    # photo point s), from the engine (flight_accounting.waypoint_motion): the
+    # shared rule, or the profile's own pilot2_timing (Matrice 30 and 30T,
+    # Matrice 4D and 4TD). None means the shared rule.
     waypoint_motion: tuple = None
 
     def available_sensors(self, waypoint=False):
