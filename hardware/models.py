@@ -69,6 +69,12 @@ def _combined(camera):
     return len(camera.image_format.split(',')) > 1
 
 
+# Drones whose DJI Pilot 2 Waypoint routes shoot with one camera: Pilot 2 offers
+# no Wide + IR there and drops the second lens from a route on save (Mavic 3T,
+# RC Plus 2, 2026-12-16). The Matrice 4T, 4TD, 3TD and 30T offer both cameras.
+WAYPOINT_ONE_CAMERA = ('DJI Mavic 3T',)
+
+
 @dataclass(frozen=True)
 class Drone:
     """A drone body plus its integrated camera."""
@@ -110,13 +116,21 @@ class Drone:
     def available_sensors(self, waypoint=False):
         """All sensors as a tuple, always at least the default `camera`.
 
-        With `waypoint`, the combined options (Wide + IR, RGB + Multispectral)
-        are left out: a DJI Pilot 2 Waypoint route selects one camera, and no
-        flight has confirmed that a Waypoint route saves both cameras' photos."""
+        With `waypoint`, only what a DJI Pilot 2 Waypoint route can shoot:
+        every single camera, and Wide + IR where Pilot 2 offers both cameras
+        (not on the drones in WAYPOINT_ONE_CAMERA). RGB + Multispectral is a
+        mapping-route option only."""
         sensors = self.sensors if self.sensors else (self.camera,)
         if waypoint:
-            sensors = tuple(s for s in sensors if not _combined(s))
+            sensors = tuple(s for s in sensors if self._waypoint_shoots(s))
         return sensors
+
+    def _waypoint_shoots(self, sensor):
+        """Whether a Pilot 2 Waypoint route can capture with this sensor."""
+        if not _combined(sensor):
+            return True
+        return ('ir' in sensor.image_format.split(',')
+                and self.name not in WAYPOINT_ONE_CAMERA)
 
     def sensor_by_name(self, name):
         """The sensor with this label, or the default `camera`."""

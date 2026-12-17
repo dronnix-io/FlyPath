@@ -3015,8 +3015,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
     def _sync_sensor_buttons(self):
         """Offer the sensors of the current enterprise mode, and apply the
-        camera when that changed the chosen sensor (Wide + IR to IR in
-        Waypoint mode)."""
+        camera when that changed the chosen sensor (Wide + IR to IR on a
+        Mavic 3T Waypoint route)."""
         before = self._sensor_name()
         self._refresh_sensor_buttons()
         if self._sensor_name() != before:
@@ -3025,10 +3025,11 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
     def _refresh_sensor_buttons(self):
         """Rebuild the Sensor buttons for the selected drone and mode, keeping
-        the chosen sensor when it is offered. In Waypoint mode a Wide + IR
-        choice flies as IR (the same thermal camera) and RGB + Multispectral as
-        RGB, the only option left, so the row hides; both come back in System
-        mode. The row shows only for drones with more than one capture option."""
+        the chosen sensor when it is offered. In Waypoint mode RGB +
+        Multispectral flies as RGB, the only option left, so the row hides, and
+        on a Mavic 3T Wide + IR flies as IR (the same thermal camera); both
+        come back in System mode. The row shows only for drones with more than
+        one capture option."""
         name = self.droneModelCombo.currentText()
         drone = registry.get(name) if registry.has(name) else None
         waypoint = (drone is not None and drone.category == 'enterprise'
@@ -3380,10 +3381,13 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         # The terrain tolerance only densifies in semi-automatic (full already has
         # a waypoint per photo); show it when terrain follow is on in semi mode.
         # Orbit and panorama routes are not densified: an orbit has a waypoint
-        # at least every 15 m, and a panorama one at each of its points.
+        # at least every 15 m, and a panorama one at each of its points. A
+        # System route with Altitude Mode AGL uses it too (its terrain follow
+        # box stays off), also after a drone or mode change.
         self._set_row_visible(self._route_form, self.terrainToleranceSpin,
-                              self.terrainFollowCheck.isChecked() and not full
-                              and self._mission_kind() not in ('orbit', 'panorama'))
+                              self._altitude_mode() == 'agl'
+                              or (self.terrainFollowCheck.isChecked() and not full
+                                  and self._mission_kind() not in ('orbit', 'panorama')))
         # The DEM feeds both terrain follow and the takeoff zone, so it stays
         # available even when terrain follow is off.
         self._set_row_visible(self._area_form, self.demCombo, True)

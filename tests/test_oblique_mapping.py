@@ -333,6 +333,11 @@ def test_smart_oblique_sync_restores_pilot_views_and_pitch():
             planner.launchOffsetSpin.setValue(8)
             planner.altitudeModeCombo.setCurrentIndex(planner.altitudeModeCombo.findData('agl'))
             assert not planner.launchOffsetSpin.isEnabled()
+            # AGL shows its Terrain Tolerance, also after the layout a drone
+            # or mode change re-applies.
+            assert planner.terrainToleranceSpin.isVisibleTo(planner)
+            planner._apply_drone_capabilities()
+            assert planner.terrainToleranceSpin.isVisibleTo(planner)
             with patch.object(planner._terrain, 'sample', return_value=125.0):
                 planner._on_preview()
                 terrain = planner._website_payload('Terrain')

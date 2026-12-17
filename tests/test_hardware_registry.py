@@ -237,15 +237,18 @@ def test_mavic_3t_thermal_sensors_write_payload_sub_2():
     assert subs == {'Wide': ('visable', 67, 0), 'IR': ('ir', 67, 2), 'Wide + IR': ('visable,ir', 67, 2)}
 
 
-def test_waypoint_routes_leave_out_combined_sensors():
-    # A DJI Pilot 2 Waypoint route selects the Wide or the IR camera, not both
-    # (RC Plus 2, 2026-12-16), and no flight has confirmed that a Waypoint
-    # route saves two cameras' photos, so Waypoint mode offers no combined
-    # option: no Wide + IR, and no RGB + Multispectral.
-    for name in ('DJI Matrice 4T', 'DJI Matrice 4TD', 'DJI Mavic 3T', 'DJI Matrice 3TD', 'DJI Matrice 30T'):
+def test_waypoint_routes_offer_wide_ir_where_pilot2_does():
+    # DJI Pilot 2 Waypoint routes take Wide and IR together on the Matrice 4T,
+    # 4TD, 3TD and 30T (RC Plus 2, 2026-12-17), but one camera on the Mavic 3T
+    # (2026-12-16). RGB + Multispectral is a mapping-route option only.
+    for name in ('DJI Matrice 4T', 'DJI Matrice 4TD', 'DJI Matrice 3TD', 'DJI Matrice 30T'):
         drone = registry.get(name)
-        assert [s.name for s in drone.available_sensors()] == ['Wide', 'IR', 'Wide + IR'], name
-        assert [s.name for s in drone.available_sensors(waypoint=True)] == ['Wide', 'IR'], name
+        for waypoint in (False, True):
+            assert [s.name for s in drone.available_sensors(waypoint=waypoint)] == [
+                'Wide', 'IR', 'Wide + IR'], name
+    m3t = registry.get('DJI Mavic 3T')
+    assert [s.name for s in m3t.available_sensors()] == ['Wide', 'IR', 'Wide + IR']
+    assert [s.name for s in m3t.available_sensors(waypoint=True)] == ['Wide', 'IR']
     m3m = registry.get('DJI Mavic 3 Multispectral')
     assert [s.name for s in m3m.available_sensors()] == ['RGB', 'RGB + Multispectral']
     assert m3m.available_sensors(waypoint=True) == (m3m.camera,)
