@@ -216,12 +216,15 @@ def test_mavic_3_and_matrice_3_and_30_gsd_follow_pilot2():
     assert registry.get('DJI Mavic 3 Multispectral').drone_sub_enum == 2
 
 
-def test_every_enterprise_drone_is_released():
+def test_released_enterprise_drones():
     enterprise = [name for name in registry.names() if registry.get(name).category == 'enterprise']
     assert [name for name in enterprise if not registry.coming_soon(name)] == [
         'DJI Matrice 4E', 'DJI Matrice 4T', 'DJI Matrice 4D', 'DJI Matrice 4TD',
         'DJI Mavic 3E', 'DJI Mavic 3T', 'DJI Mavic 3 Multispectral',
-        'DJI Matrice 3D', 'DJI Matrice 3TD', 'DJI Matrice 30', 'DJI Matrice 30T']
+        'DJI Matrice 3D', 'DJI Matrice 30']
+    # The Matrice 3TD and 30T wait for their IR payload codes.
+    assert [name for name in enterprise if registry.coming_soon(name)] == [
+        'DJI Matrice 3TD', 'DJI Matrice 30T']
     # Consumer drones are all released; unknown names are not "coming soon".
     assert not any(registry.coming_soon(name) for name in registry.names()
                    if registry.get(name).category == 'consumer')

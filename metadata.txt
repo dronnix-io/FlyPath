@@ -319,8 +319,8 @@ about=FlyPath is a QGIS plugin for planning autonomous drone mapping missions an
     Supported drones: DJI Mini 4 Pro, Mini 5 Pro and Lito X1 (verified or community-verified),
     plus Air 3, Air 3S, Mavic 3 Classic, Mavic 3 Pro and Mavic 4 Pro (field-test reports wanted).
     Enterprise drones with DJI Pilot 2: Matrice 4E (verified), and Matrice 4T, 4D and 4TD,
-    Matrice 3D and 3TD, Matrice 30 and 30T, Mavic 3E, 3T and 3M (checked in Pilot 2 on the
-    DJI RC Plus 2, flight reports wanted).
+    Matrice 3D, Matrice 30, Mavic 3E, 3T and 3M (checked in Pilot 2 on the DJI RC Plus 2,
+    flight reports wanted). Matrice 3TD and 30T coming soon.
     Plan a 2D grid over a survey polygon, an oblique mission that photographs the
     area from four sides with a tilted camera for 3D models, a corridor along a
     centre line for linear features such as roads, pipelines and rivers, an

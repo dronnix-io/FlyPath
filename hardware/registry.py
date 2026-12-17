@@ -148,10 +148,12 @@ def withdrawn_reason(name):
 
 
 # Enterprise drones released in this plugin version. The others are listed
-# as Coming soon and cannot be chosen; their profiles stay in the engine.
+# as Coming soon and cannot be chosen; their profiles stay in the engine. The
+# Matrice 3TD and 30T wait for the payload codes DJI Pilot 2 uses for their IR
+# camera: written with sub 0, Pilot 2 lays their IR routes out as Wide.
 RELEASED_ENTERPRISE = ('DJI Matrice 4E', 'DJI Matrice 4T', 'DJI Matrice 4D', 'DJI Matrice 4TD',
                        'DJI Mavic 3E', 'DJI Mavic 3T', 'DJI Mavic 3 Multispectral',
-                       'DJI Matrice 3D', 'DJI Matrice 3TD', 'DJI Matrice 30', 'DJI Matrice 30T')
+                       'DJI Matrice 3D', 'DJI Matrice 30')
 
 
 def coming_soon(name):
