@@ -3,8 +3,21 @@ name=FlyPath
 qgisMinimumVersion=3.34
 qgisMaximumVersion=4.99
 description=Generate DJI WPML KMZ mission files for 2D, oblique, corridor, orbit (3D model) and panorama drone missions directly from QGIS
-version=6.2.0
-changelog=6.2.0 - Enterprise missions save to and reopen from flypath.io with their Pilot 2
+version=7.0.0
+changelog=7.0.0 - Nine more enterprise drones with DJI Pilot 2 on the DJI RC Plus 2: the
+    Matrice 4D and 4TD (DJI Dock 3), Matrice 3D and 3TD (DJI Dock 2), Matrice 30 and 30T, and
+    Mavic 3E, 3T and 3M (Mavic 3 Multispectral). Their System and Waypoint missions were checked
+    in Pilot 2 on the controller, and System routes match the lines Pilot 2 lays out itself. On
+    the thermal drones Sensor picks Wide, IR or Wide + IR; on the Mavic 3M, RGB or RGB +
+    Multispectral. Waypoint missions take Wide + IR on the Matrice 4T, 4TD, 3TD and 30T; the
+    Mavic 3T and 3M use one camera there. Flight times follow how Pilot 2 times each drone: the
+    Matrice 30 and 30T, and Waypoint missions on the Matrice 4D and 4TD, now match Pilot 2 within
+    about 1 percent. Matrice 4T missions carry the Matrice 4T code Pilot 2 writes. A flypath.io
+    mission whose sensor a drone cannot fly in Waypoint mode now says so and asks you to
+    regenerate it. Terrain Tolerance stays shown for a System AGL route after a drone or mode
+    change. Mission files are now written by the shared planning engine, the same code
+    flypath.io uses. Planning engine 2.5.1.
+    6.2.0 - Enterprise missions save to and reopen from flypath.io with their Pilot 2
     mode, sensor and terrain settings: System 2D, Corridor and Smart Oblique, and Waypoint 2D,
     Corridor, Orbit, Oblique and Panorama. Launch Offset is not used in System AGL (terrain
     follow), so the field is turned off there, and older System AGL missions open with it at 0.
