@@ -224,10 +224,10 @@ def _test_oblique_mapping():
             planner._on_export()
         export.assert_not_called()
         planner._on_preview()
-        assert planner._planning.result['engine_version'] == '2.5.0'
+        assert planner._planning.result['engine_version'] == '2.5.1'
         assert planner._planning.result['contract_version'] == 2
         assert not planner._planning.save_requires_regeneration()
-        assert planner._website_payload('Updated Fast oblique')['planning_result']['engine_version'] == '2.5.0'
+        assert planner._website_payload('Updated Fast oblique')['planning_result']['engine_version'] == '2.5.1'
 
         # Back in 2D Mapping the oblique rows hide and terrain follow returns.
         planner.missionTypeCombo.setCurrentText('2D Mapping')
@@ -333,6 +333,11 @@ def test_smart_oblique_sync_restores_pilot_views_and_pitch():
             planner.launchOffsetSpin.setValue(8)
             planner.altitudeModeCombo.setCurrentIndex(planner.altitudeModeCombo.findData('agl'))
             assert not planner.launchOffsetSpin.isEnabled()
+            # AGL shows its Terrain Tolerance, also after the layout a drone
+            # or mode change re-applies.
+            assert planner.terrainToleranceSpin.isVisibleTo(planner)
+            planner._apply_drone_capabilities()
+            assert planner.terrainToleranceSpin.isVisibleTo(planner)
             with patch.object(planner._terrain, 'sample', return_value=125.0):
                 planner._on_preview()
                 terrain = planner._website_payload('Terrain')

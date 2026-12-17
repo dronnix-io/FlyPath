@@ -731,7 +731,7 @@ class WebsiteSyncLifecycleMixin:
             '_setting_split', '_loading_mission', '_survey_area_layer_id',
             '_break_layer_id', '_corridor_band_layer_id', '_takeoff_layer_id',
             '_contour_layer_id', '_corridor_breaks', '_live_statistics',
-            '_current_kind',
+            '_current_kind', '_sensor_choice',
         )
         state_names += tuple(name for name in self.__dict__
                              if name.startswith(('_survey_', '_preview_', '_live_', '_orbit_', '_oblique_',
@@ -1029,8 +1029,21 @@ class WebsiteSyncLifecycleMixin:
             # The aircraft profile itself describes the default camera.
             sensor = sensors[0]
         sensor_unknown = len(sensors) > 1 and sensor is None
-        if sensor is not None:
-            self._select_sensor(sensor.name)
+        sensor_note = ''
+        if sensor is not None and len(sensors) > 1:
+            # The mission's sensor becomes the pilot's choice. Where Waypoint
+            # mode shoots with one camera, a combined option flies as its
+            # single camera: Wide + IR as IR on the Mavic 3T (the same thermal
+            # camera), RGB + Multispectral as RGB.
+            self._sensor_choice = sensor.name
+            if not self._select_sensor(sensor.name):
+                self._sync_sensor_buttons()
+                flown = registry.get(drone_name).sensor_by_name(self._sensor_name()).name
+                if flown != sensor.name:
+                    sensor_note = ('In Waypoint mode the %s captures with one camera, so '
+                                   'this mission\'s sensor changed: %s -> %s. Choose '
+                                   'Regenerate on Map before saving or exporting.'
+                                   % (drone_name, sensor.name, flown))
         (self.captureFullRadio if capture == 'full'
          else self.captureSemiRadio).setChecked(True)
         if settings.get('flight_path', 'curved') in ('curved', 'straight'):
@@ -1177,7 +1190,9 @@ class WebsiteSyncLifecycleMixin:
             recovery_note =('This saved route does not record which %s sensor it '
                              'used. Check the Sensor, then choose Regenerate on Map '
                              'before saving or exporting.' % drone_name)
-        if adjusted or sensor_unknown:
+        if sensor_note:
+            recovery_note = (recovery_note + '\n\n' + sensor_note) if recovery_note else sensor_note
+        if adjusted or sensor_unknown or sensor_note:
             self._planning.require_regeneration()
             self.previewBtn.setText('Regenerate on Map')
         if orbit:

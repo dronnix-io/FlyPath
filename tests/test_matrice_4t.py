@@ -69,9 +69,10 @@ def test_matrice_4t_plans_and_reopens_with_its_sensor():
 
             codes = {'Wide': 'matrice4t-wide', 'IR': 'matrice4t-ir',
                      'Wide + IR': 'matrice4t-wide-ir'}
-            for mode in (planner.entSystemRadio, planner.entWaypointRadio):
+            for mode, sensors in ((planner.entSystemRadio, ('IR', 'Wide + IR')),
+                                  (planner.entWaypointRadio, ('IR', 'Wide + IR'))):
                 mode.setChecked(True)
-                for sensor in ('IR', 'Wide + IR'):
+                for sensor in sensors:
                     assert planner._select_sensor(sensor)
                     planner._on_preview()
                     assert planner._planning.request['drone_profile_id'] == codes[sensor]
@@ -85,6 +86,58 @@ def test_matrice_4t_plans_and_reopens_with_its_sensor():
                     assert planner._sensor_name() == sensor
                     assert planner._planning.request['drone_profile_id'] == codes[sensor]
                     assert planner._planning.export_issue() is None
+
+            # Pilot 2 takes both cameras on a Matrice 4T Waypoint route (RC
+            # Plus 2, 2026-12-17), so Wide + IR stays when the mode changes.
+            planner.entSystemRadio.setChecked(True)
+            assert planner._select_sensor('Wide + IR')
+            planner.entWaypointRadio.setChecked(True)
+            assert [b.text() for b in planner._sensorButtons] == ['Wide', 'IR', 'Wide + IR']
+            assert planner._sensor_name() == 'Wide + IR'
+            assert round(planner.gsdSpin.value(), 2) == 10.0
+            planner.entSystemRadio.setChecked(True)
+            assert planner._sensor_name() == 'Wide + IR'
+
+            # The Mavic 3T shoots one camera on a Waypoint route: Wide + IR
+            # flies as IR there and comes back in System mode.
+            planner.droneModelCombo.setCurrentText('DJI Mavic 3T')
+            assert planner._select_sensor('Wide + IR')
+            planner.entWaypointRadio.setChecked(True)
+            assert [b.text() for b in planner._sensorButtons] == ['Wide', 'IR']
+            assert planner._sensor_name() == 'IR'
+            planner._on_preview()
+            assert planner._planning.request['drone_profile_id'] == 'mavic3t-ir'
+            planner.entSystemRadio.setChecked(True)
+            assert [b.text() for b in planner._sensorButtons] == ['Wide', 'IR', 'Wide + IR']
+            assert planner._sensor_name() == 'Wide + IR'
+
+            # A website mission saved as a Mavic 3T Waypoint route with Wide +
+            # IR loads as IR and must be regenerated.
+            planner.entWaypointRadio.setChecked(True)
+            planner._on_preview()
+            payload = planner._website_payload('M3T Wide + IR')
+            # Saved, settings and plan alike, with the Wide + IR sensor.
+            payload['settings']['sensor_code'] = 'mavic3t-wide-ir'
+            for saved in (payload['planning_request'], payload['planning_result']):
+                if isinstance(saved, dict) and 'drone_profile_id' in saved:
+                    saved['drone_profile_id'] = 'mavic3t-wide-ir'
+            # Whatever the panel showed before, it flies IR, the camera the
+            # mission was planned by.
+            for shown in ('Wide + IR', 'Wide'):
+                planner.entSystemRadio.setChecked(True)
+                assert planner._select_sensor(shown)
+                adjusted, note = planner._apply_website_mission(payload)
+                assert planner.entWaypointRadio.isChecked()
+                assert planner._sensor_name() == 'IR', shown
+                # Not an out-of-range value: the pilot is told why and what to do.
+                assert adjusted == []
+                assert 'DJI Mavic 3T captures with one camera' in note
+                assert 'Wide + IR -> IR' in note
+                assert 'Regenerate on Map before saving or exporting' in note
+                assert planner._planning.export_issue() == 'regeneration_required'
+            planner.entSystemRadio.setChecked(True)
+            assert planner._sensor_name() == 'Wide + IR'
+            planner.droneModelCombo.setCurrentText('DJI Matrice 4T')
 
             # A saved route that does not say which sensor it used must be
             # regenerated after the pilot checks the Sensor.

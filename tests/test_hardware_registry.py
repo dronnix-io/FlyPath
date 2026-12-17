@@ -151,6 +151,26 @@ def test_multi_sensor_enterprise_drones():
     assert registry.get('DJI Mini 4 Pro').profile_code() == 'mini4pro'
 
 
+def test_matrice_4d_and_4td_codes_follow_pilot2():
+    # Checked in DJI Pilot 2 on an RC Plus 2: the 4D keeps drone sub code 0,
+    # Pilot 2 writes 1 for the 4TD, and a 4TD Wide route must say payload
+    # sub code 0 or a rebuild uses the thermal footprint (as on the 4T).
+    m4d = registry.get('DJI Matrice 4D')
+    assert (m4d.drone_enum, m4d.drone_sub_enum, m4d.camera.payload_enum,
+            m4d.camera.payload_sub_enum) == (100, 0, 98, 0)
+    assert m4d.profile_code() == 'matrice4d'
+    m4td = registry.get('DJI Matrice 4TD')
+    assert (m4td.drone_enum, m4td.drone_sub_enum) == (100, 1)
+    assert [s.name for s in m4td.available_sensors()] == ['Wide', 'IR', 'Wide + IR']
+    subs = {s.name: (s.image_format, s.payload_enum, s.payload_sub_enum) for s in m4td.sensors}
+    assert subs == {'Wide': ('visable', 99, 0), 'IR': ('ir', 99, 2), 'Wide + IR': ('visable,ir', 99, 2)}
+    # The 4TD Wide camera is the 4T's: Pilot 2 maps with 12 MP photos.
+    wide, m4t_wide = m4td.sensor_by_name('Wide'), registry.get('DJI Matrice 4T').sensor_by_name('Wide')
+    for field in ('sensor_width_mm', 'sensor_height_mm', 'focal_length_mm', 'image_width_px', 'image_height_px'):
+        assert getattr(wide, field) == getattr(m4t_wide, field), field
+    assert m4td.profile_code('IR') == 'matrice4td-ir'
+
+
 def test_website_codes_are_unique_and_match_the_live_site():
     codes = [d.website_code for d in registry.all_drones() if d.website_code]
     assert len(codes) == len(set(codes)), 'website codes must be unique'
@@ -180,12 +200,71 @@ if __name__ == '__main__':
     sys.exit(1 if failed else 0)
 
 
-def test_only_the_matrice_4e_and_4t_are_released_among_enterprise_drones():
+def test_mavic_3_and_matrice_3_and_30_gsd_follow_pilot2():
+    # GSD at 100 m that DJI Pilot 2 showed on an RC Plus 2 (2026-12-15).
+    expected = {
+        ('DJI Mavic 3E', None): 2.69, ('DJI Matrice 3D', None): 2.69,
+        ('DJI Mavic 3 Multispectral', 'RGB'): 2.69,
+        ('DJI Mavic 3 Multispectral', 'RGB + Multispectral'): 4.62,
+        ('DJI Mavic 3T', 'Wide'): 3.52, ('DJI Matrice 3TD', 'Wide'): 3.52,
+        ('DJI Matrice 30', None): 3.56, ('DJI Matrice 30T', 'Wide'): 3.56,
+    }
+    for (name, sensor), gsd in expected.items():
+        drone = registry.get(name)
+        camera = drone.sensor_by_name(sensor) if sensor else drone.camera
+        assert round(camera.gsd_cm_per_px(100), 2) == gsd, (name, sensor)
+    assert registry.get('DJI Mavic 3 Multispectral').drone_sub_enum == 2
+
+
+def test_released_enterprise_drones():
     enterprise = [name for name in registry.names() if registry.get(name).category == 'enterprise']
-    assert 'DJI Matrice 4E' in enterprise and len(enterprise) > 2
     assert [name for name in enterprise if not registry.coming_soon(name)] == [
-        'DJI Matrice 4E', 'DJI Matrice 4T']
+        'DJI Matrice 4E', 'DJI Matrice 4T', 'DJI Matrice 4D', 'DJI Matrice 4TD',
+        'DJI Mavic 3E', 'DJI Mavic 3T', 'DJI Mavic 3 Multispectral',
+        'DJI Matrice 3D', 'DJI Matrice 3TD', 'DJI Matrice 30', 'DJI Matrice 30T']
+    assert not any(registry.coming_soon(name) for name in enterprise)
     # Consumer drones are all released; unknown names are not "coming soon".
     assert not any(registry.coming_soon(name) for name in registry.names()
                    if registry.get(name).category == 'consumer')
     assert not registry.coming_soon('No such drone')
+
+
+def test_mavic_3t_thermal_sensors_write_payload_sub_2():
+    # DJI Pilot 2 wrote 67 / 2 for IR and for Wide + IR (RC Plus 2, 2026-12-16);
+    # with sub 0 it selected the Wide camera only.
+    m3t = registry.get('DJI Mavic 3T')
+    subs = {s.name: (s.image_format, s.payload_enum, s.payload_sub_enum) for s in m3t.sensors}
+    assert subs == {'Wide': ('visable', 67, 0), 'IR': ('ir', 67, 2), 'Wide + IR': ('visable,ir', 67, 2)}
+
+
+def test_waypoint_routes_offer_wide_ir_where_pilot2_does():
+    # DJI Pilot 2 Waypoint routes take Wide and IR together on the Matrice 4T,
+    # 4TD, 3TD and 30T (RC Plus 2, 2026-12-17), but one camera on the Mavic 3T
+    # (2026-12-16). RGB + Multispectral is a mapping-route option only.
+    for name in ('DJI Matrice 4T', 'DJI Matrice 4TD', 'DJI Matrice 3TD', 'DJI Matrice 30T'):
+        drone = registry.get(name)
+        for waypoint in (False, True):
+            assert [s.name for s in drone.available_sensors(waypoint=waypoint)] == [
+                'Wide', 'IR', 'Wide + IR'], name
+    m3t = registry.get('DJI Mavic 3T')
+    assert [s.name for s in m3t.available_sensors()] == ['Wide', 'IR', 'Wide + IR']
+    assert [s.name for s in m3t.available_sensors(waypoint=True)] == ['Wide', 'IR']
+    m3m = registry.get('DJI Mavic 3 Multispectral')
+    assert [s.name for s in m3m.available_sensors()] == ['RGB', 'RGB + Multispectral']
+    assert m3m.available_sensors(waypoint=True) == (m3m.camera,)
+    assert m3m.camera.name == 'RGB'
+    m4e = registry.get('DJI Matrice 4E')
+    assert m4e.available_sensors(waypoint=True) == (m4e.camera,)
+
+
+def test_drones_carry_their_pilot2_waypoint_motion():
+    # DJI Pilot 2 times Matrice 30 and 30T waypoint legs at 2.0 m/s2 with a
+    # 1.31 s stop and at least 7.98 s per photo point, and Matrice 4D and 4TD
+    # legs at 2.56 m/s2, 1.59 s and 6.98 s (RC Plus 2, 2026-12-17); the others
+    # keep 3.8 m/s2, 1.7 s and 5.85 s.
+    for name in ('DJI Matrice 30', 'DJI Matrice 30T'):
+        assert registry.get(name).waypoint_motion == (2.0, 1.31, 7.98), name
+    for name in ('DJI Matrice 4D', 'DJI Matrice 4TD'):
+        assert registry.get(name).waypoint_motion == (2.56, 1.59, 6.98), name
+    for name in ('DJI Matrice 4E', 'DJI Matrice 4T', 'DJI Mavic 3E', 'DJI Matrice 3D', 'DJI Mini 4 Pro'):
+        assert registry.get(name).waypoint_motion == (3.8, 1.7, 5.85), name

@@ -316,10 +316,13 @@ def test_enterprise_mapping2d_structure():
     assert 'startTimeLapse' in wl
 
 
-# DJI WPML codes: (drone enum, drone sub enum, payload enum).
+# DJI WPML codes: (drone enum, drone sub enum, payload enum). The Matrice 4T
+# writes drone sub 1, as Pilot 2 does on save; 0 is the Matrice 4E.
 NEW_ENTERPRISE_DRONES = {
-    'DJI Matrice 4D': (100, 0, 98), 'DJI Matrice 4TD': (100, 0, 99),
+    'DJI Matrice 4E': (99, 0, 88), 'DJI Matrice 4T': (99, 1, 89),
+    'DJI Matrice 4D': (100, 0, 98), 'DJI Matrice 4TD': (100, 1, 99),
     'DJI Mavic 3E': (77, 0, 66), 'DJI Mavic 3T': (77, 1, 67),
+    'DJI Mavic 3 Multispectral': (77, 2, 68),
     'DJI Matrice 3D': (91, 0, 80), 'DJI Matrice 3TD': (91, 1, 81),
     'DJI Matrice 30': (67, 0, 52), 'DJI Matrice 30T': (67, 1, 53),
 }
@@ -557,6 +560,40 @@ def test_system_mode_keeps_its_start_actions():
     tpl, wl = _ent_files()
     assert 'startActionGroup' in wl
     assert set(_tags(tpl + wl, 'waylineAvoidLimitAreaMode')) == {'1'}
+
+
+def test_matrice_30_system_route_takes_timed_photos_like_pilot2():
+    """Pilot 2 writes Matrice 30 and 30T area routes with no start action
+    group and no focus, and takes the timed photos as takePhoto on a
+    multipleTiming trigger, with nothing to stop at the end (RC Plus 2,
+    2026-12-17)."""
+    for name in ('DJI Matrice 30', 'DJI Matrice 30T'):
+        _, wl = _ent_files(name)
+        assert 'startActionGroup' not in wl, name
+        assert _tags(wl, 'actionActuatorFunc') == ['gimbalRotate', 'takePhoto'], name
+        assert _tags(wl, 'actionTriggerType') == ['multipleTiming'], name
+        assert _tags(wl, 'actionGroupEndIndex') == [str(len(WPS) - 1)], name
+        assert _tags(wl, 'gimbalYawRotateEnable') == ['1'], name
+        assert 'actionGroup' not in wl.rsplit('<Placemark>', 1)[1], name
+        # The photo interval is the camera's, as the other drones write it.
+        assert float(_tags(wl, 'actionTriggerParam')[0]) > 0
+    # Distance Interval Shot keeps its continuous shooting (no Pilot 2 sample
+    # yet), without the start actions.
+    _, wl = _ent_files('DJI Matrice 30', shoot_type='distance')
+    assert 'startContinuousShooting' in wl and 'startActionGroup' not in wl
+    # The other drones keep the time lapse and the start actions.
+    for name in ('DJI Matrice 4E', 'DJI Mavic 3E', 'DJI Matrice 3D'):
+        _, wl = _ent_files(name)
+        assert 'startActionGroup' in wl and 'startTimeLapse' in wl, name
+
+
+def test_matrice_30_waypoint_photos_have_no_focus():
+    """Pilot 2 saves Matrice 30 and 30T waypoint missions without a focus
+    before each photo (RC Plus 2, 2026-12-17)."""
+    for name in ('DJI Matrice 30', 'DJI Matrice 30T'):
+        _, wl = _ent_files(name, enterprise_mode='waypoint', capture_mode='full')
+        funcs = _tags(wl, 'actionActuatorFunc')
+        assert funcs.count('takePhoto') == len(WPS) and 'focus' not in funcs, name
 
 
 def test_consumer_ignores_enterprise_fields():

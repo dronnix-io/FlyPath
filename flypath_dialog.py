@@ -115,7 +115,7 @@ from .grid_planner import (
 from .flypath_engine.route import split_by_waypoint_count, split_waypoints
 from .flypath_engine.statistics import mission_statistics
 from .flypath_engine.wpml import system_route
-from .flypath_engine.flight_accounting import WAYPOINT_ACCELERATION_M_S2, waypoint_point_seconds
+from .flypath_engine.flight_accounting import DEFAULT_MOTION, waypoint_point_seconds
 from .corridor_planner import generate_corridor_route
 from .corridor_geometry import compute_pass_offsets
 from .takeoff_zone import gsd_variance_pct
@@ -178,12 +178,20 @@ def _waypoint_sources(originals, points):
     return sources
 
 
-def _full_auto_seconds(missions, speed, interval):
+def _motion(drone):
+    """The drone's DJI Pilot 2 waypoint motion, (acceleration m/s2, stop s,
+    minimum per photo point s)."""
+    return drone.waypoint_motion or DEFAULT_MOTION
+
+
+def _full_auto_seconds(missions, speed, interval, motion=DEFAULT_MOTION):
     """Full-auto flight time of (lon, lat) missions: the start hover (3 s)
-    plus each leg by the engine's stop rule, never less than the camera's
-    shot interval nor the engine's minimum per photo point."""
+    plus each leg by the engine's stop rule with the drone's `motion`, never
+    less than the camera's shot interval nor the engine's minimum per photo
+    point."""
     return math.fsum(
-        3.0 + math.fsum(waypoint_point_seconds(measure_route(points[i:i + 2]), speed, interval)
+        3.0 + math.fsum(waypoint_point_seconds(measure_route(points[i:i + 2]), speed, interval,
+                                               motion=motion)
                         for i in range(len(points) - 1))
         for points in missions if points)
 
@@ -230,6 +238,21 @@ def _launch_too_far(result):
     """True when a Pilot 2 System route is out of one battery's reach from its
     planned takeoff point (still flyable: Pilot 2 resumes after a swap)."""
     return any(warning.get('code') == 'launch_too_far' for warning in result.get('warnings') or ())
+
+
+def _same_camera_sensor(drone, name, sensors):
+    """The name of the offered sensor that plans with the same camera as the
+    sensor `name` (IR for Wide + IR), or None."""
+    if drone is None or name is None:
+        return None
+    wanted = drone.sensor_by_name(name)
+    if wanted.name != name:
+        return None
+    optics = (wanted.sensor_width_mm, wanted.sensor_height_mm, wanted.focal_length_mm,
+              wanted.image_width_px)
+    return next((s.name for s in sensors if (s.sensor_width_mm, s.sensor_height_mm,
+                                              s.focal_length_mm, s.image_width_px) == optics),
+                None)
 
 
 class _TerrainError(Exception):
@@ -1419,9 +1442,14 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
 
         # Sensor: shown only for drones with more than one capture option
         # (Matrice 4T: Wide, IR, Wide + IR). It sets the GSD and spacing and the
-        # lens written into the mission. Buttons are rebuilt per drone.
+        # lens written into the mission. Buttons are rebuilt per drone and per
+        # enterprise mode: Waypoint mode leaves out the combined options (Wide +
+        # IR, RGB + Multispectral).
         self._sensorGroup = QButtonGroup(self)
         self._sensorButtons = []
+        # The sensor the pilot last chose, restored when it is offered again
+        # (a combined option after a switch to Waypoint mode and back).
+        self._sensor_choice = None
         self._sensorRow = QWidget()
         self._sensorLayout = QHBoxLayout(self._sensorRow)
         self._sensorLayout.setContentsMargins(0, 0, 0, 0)
@@ -2981,16 +3009,33 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         self._on_param_changed()
 
     def _on_enterprise_mode_changed(self, _=None):
+        self._sync_sensor_buttons()
         self._apply_kind_layout()
         self._apply_mission_type_capabilities()
         self._on_param_changed()
 
+    def _sync_sensor_buttons(self):
+        """Offer the sensors of the current enterprise mode, and apply the
+        camera when that changed the chosen sensor (Wide + IR to IR on a
+        Mavic 3T Waypoint route)."""
+        before = self._sensor_name()
+        self._refresh_sensor_buttons()
+        if self._sensor_name() != before:
+            self._update_camera_info()
+            self._apply_speed_range()
+
     def _refresh_sensor_buttons(self):
-        """Rebuild the Sensor buttons for the selected drone, keeping the chosen
-        sensor when the new drone has one of the same name. The row shows only
-        for drones with more than one capture option."""
+        """Rebuild the Sensor buttons for the selected drone and mode, keeping
+        the chosen sensor when it is offered. In Waypoint mode RGB +
+        Multispectral flies as RGB, the only option left, so the row hides, and
+        on a Mavic 3T Wide + IR flies as IR (the same thermal camera); both
+        come back in System mode. The row shows only for drones with more than
+        one capture option."""
         name = self.droneModelCombo.currentText()
-        sensors = registry.get(name).available_sensors() if registry.has(name) else ()
+        drone = registry.get(name) if registry.has(name) else None
+        waypoint = (drone is not None and drone.category == 'enterprise'
+                    and self._enterprise_mode() == 'waypoint')
+        sensors = drone.available_sensors(waypoint=waypoint) if drone else ()
         previous = self._sensor_name()
         for button in self._sensorButtons:
             self._sensorGroup.removeButton(button)
@@ -3008,14 +3053,19 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
                     'option plans by its narrower camera so both overlap.')
                 self._sensorGroup.addButton(button)
                 self._sensorButtons.append(button)
-            chosen = next((b for b in self._sensorButtons if b.text() == previous),
-                          self._sensorButtons[0])
-            chosen.setChecked(True)
+            texts = [b.text() for b in self._sensorButtons]
+            wanted = self._sensor_choice or previous
+            if wanted not in texts:
+                wanted = _same_camera_sensor(drone, wanted, sensors)
+            if wanted not in texts:
+                wanted = previous if previous in texts else texts[0]
+            self._sensorButtons[texts.index(wanted)].setChecked(True)
             self._sensorBox = _segmented(*self._sensorButtons)
             self._sensorLayout.insertWidget(0, self._sensorBox)
         self._set_row_visible(self._mission_form, self._sensorRow, len(sensors) > 1)
 
     def _on_sensor_changed(self, _=None):
+        self._sensor_choice = self._sensor_name()
         self._update_camera_info()
         self._apply_speed_range()
         self._on_param_changed()
@@ -3178,6 +3228,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             self.entWaypointRadio.setChecked(True)
             for button in (self.entSystemRadio, self.entWaypointRadio):
                 button.blockSignals(False)
+            self._sync_sensor_buttons()
             system = False
         wanted = SYSTEM_MISSION_TYPES if system else MISSION_TYPES
         if tuple(combo.itemText(i) for i in range(combo.count())) == wanted:
@@ -3331,10 +3382,13 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         # The terrain tolerance only densifies in semi-automatic (full already has
         # a waypoint per photo); show it when terrain follow is on in semi mode.
         # Orbit and panorama routes are not densified: an orbit has a waypoint
-        # at least every 15 m, and a panorama one at each of its points.
+        # at least every 15 m, and a panorama one at each of its points. A
+        # System route with Altitude Mode AGL uses it too (its terrain follow
+        # box stays off), also after a drone or mode change.
         self._set_row_visible(self._route_form, self.terrainToleranceSpin,
-                              self.terrainFollowCheck.isChecked() and not full
-                              and self._mission_kind() not in ('orbit', 'panorama'))
+                              self._altitude_mode() == 'agl'
+                              or (self.terrainFollowCheck.isChecked() and not full
+                                  and self._mission_kind() not in ('orbit', 'panorama')))
         # The DEM feeds both terrain follow and the takeoff zone, so it stays
         # available even when terrain follow is off.
         self._set_row_visible(self._area_form, self.demCombo, True)
@@ -4323,7 +4377,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         spacing = self._shot_spacing_m
         if not spacing or spacing <= 0:
             return
-        reach = math.sqrt(WAYPOINT_ACCELERATION_M_S2 * spacing)
+        reach = math.sqrt(_motion(self._selected_drone())[0] * spacing)
         if self.speedSpin.value() > reach + 0.5:
             self._set_info(
                 f'The drone stops at every photo, about {spacing:.0f} m apart, so it '
@@ -4554,10 +4608,11 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
             photo_interval_s=d.camera.min_shoot_interval_s,
             battery_minutes=d.battery_safe_min,
             waypoint_count=len(waypoints),
+            motion=_motion(d),
         )
         if full:
             # Time the real legs, not the average one.
-            seconds = _full_auto_seconds([waypoints], speed, d.camera.min_shoot_interval_s)
+            seconds = _full_auto_seconds([waypoints], speed, d.camera.min_shoot_interval_s, _motion(d))
             stats = dict(stats, flight_seconds=seconds,
                          battery_count=math.ceil(seconds / (d.battery_safe_min * 60)))
         n_photos = stats["photo_count"]
@@ -4643,7 +4698,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         est_dist = passes * length_m
         if full:
             spacing = self._full_auto_spacing() or 1e9
-            per_leg = waypoint_point_seconds(spacing, speed, d.camera.min_shoot_interval_s)
+            per_leg = waypoint_point_seconds(spacing, speed, d.camera.min_shoot_interval_s,
+                                             motion=_motion(d))
             est_min = (est_dist / spacing) * per_leg / 60.0 if speed > 0 else 0.0
         else:
             est_min = est_dist / (speed * 60.0) if speed > 0 else 0.0
@@ -4666,7 +4722,7 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         if full:
             n_photos   = len(waypoints)
             flight_min = (_full_auto_seconds([w for w, _, _ in missions_h], speed,
-                                             d.camera.min_shoot_interval_s) / 60.0
+                                             d.camera.min_shoot_interval_s, _motion(d)) / 60.0
                           if speed > 0 else 0.0)
         else:
             # Semi: waypoints are just the vertices; the camera interval-captures
