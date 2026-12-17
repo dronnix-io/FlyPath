@@ -316,8 +316,10 @@ def test_enterprise_mapping2d_structure():
     assert 'startTimeLapse' in wl
 
 
-# DJI WPML codes: (drone enum, drone sub enum, payload enum).
+# DJI WPML codes: (drone enum, drone sub enum, payload enum). The Matrice 4T
+# writes drone sub 1, as Pilot 2 does on save; 0 is the Matrice 4E.
 NEW_ENTERPRISE_DRONES = {
+    'DJI Matrice 4E': (99, 0, 88), 'DJI Matrice 4T': (99, 1, 89),
     'DJI Matrice 4D': (100, 0, 98), 'DJI Matrice 4TD': (100, 1, 99),
     'DJI Mavic 3E': (77, 0, 66), 'DJI Mavic 3T': (77, 1, 67),
     'DJI Mavic 3 Multispectral': (77, 2, 68),

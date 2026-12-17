@@ -475,13 +475,13 @@ Not connected yet? The tab explains what an account adds and links to [flypath.i
 | DJI Mavic 4 Pro | Field-test reports wanted |
 | DJI Lito X1 | Community-verified (with the DJI RC 2) |
 | DJI Matrice 4E (DJI Pilot 2) | Verified on the DJI RC Plus 2: every mission type, System and Waypoint mode |
-| DJI Matrice 4T (DJI Pilot 2) | Checked in DJI Pilot 2 on the DJI RC Plus 2: System missions for Wide, IR and Wide + IR, Waypoint missions for Wide and IR; flight reports wanted |
+| DJI Matrice 4T (DJI Pilot 2) | Checked in DJI Pilot 2 on the DJI RC Plus 2: System and Waypoint missions for Wide, IR and Wide + IR; flight reports wanted |
 | DJI Matrice 4D (DJI Pilot 2) | System and Waypoint missions checked in DJI Pilot 2 on the DJI RC Plus 2; flight reports wanted |
-| DJI Matrice 4TD (DJI Pilot 2) | Checked in DJI Pilot 2 on the DJI RC Plus 2: System missions for Wide, IR and Wide + IR, Waypoint missions for Wide and IR; flight reports wanted |
+| DJI Matrice 4TD (DJI Pilot 2) | Checked in DJI Pilot 2 on the DJI RC Plus 2: System and Waypoint missions for Wide, IR and Wide + IR; flight reports wanted |
 | DJI Matrice 3D (DJI Pilot 2) | System and Waypoint missions checked in DJI Pilot 2 on the DJI RC Plus 2; flight reports wanted |
-| DJI Matrice 3TD (DJI Pilot 2) | Checked in DJI Pilot 2 on the DJI RC Plus 2: System and Waypoint missions for Wide; IR and Wide + IR lines match the routes Pilot 2 lays out itself; flight reports wanted |
+| DJI Matrice 3TD (DJI Pilot 2) | Checked in DJI Pilot 2 on the DJI RC Plus 2: System and Waypoint missions for Wide, IR and Wide + IR; flight reports wanted |
 | DJI Matrice 30 (DJI Pilot 2) | System and Waypoint missions checked in DJI Pilot 2 on the DJI RC Plus 2; flight reports wanted |
-| DJI Matrice 30T (DJI Pilot 2) | Checked in DJI Pilot 2 on the DJI RC Plus 2: System and Waypoint missions for Wide; IR and Wide + IR lines match the routes Pilot 2 lays out itself; flight reports wanted |
+| DJI Matrice 30T (DJI Pilot 2) | Checked in DJI Pilot 2 on the DJI RC Plus 2: System and Waypoint missions for Wide, IR and Wide + IR; flight reports wanted |
 | DJI Mavic 3E (DJI Pilot 2) | System and Waypoint missions checked in DJI Pilot 2 on the DJI RC Plus 2; flight reports wanted |
 | DJI Mavic 3T (DJI Pilot 2) | Checked in DJI Pilot 2 on the DJI RC Plus 2: System missions for Wide, IR and Wide + IR, Waypoint missions for Wide and IR; flight reports wanted |
 | DJI Mavic 3M (DJI Pilot 2) | Checked in DJI Pilot 2 on the DJI RC Plus 2: System missions for RGB and RGB + Multispectral, Waypoint missions for RGB; flight reports wanted |
