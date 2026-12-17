@@ -221,10 +221,8 @@ def test_released_enterprise_drones():
     assert [name for name in enterprise if not registry.coming_soon(name)] == [
         'DJI Matrice 4E', 'DJI Matrice 4T', 'DJI Matrice 4D', 'DJI Matrice 4TD',
         'DJI Mavic 3E', 'DJI Mavic 3T', 'DJI Mavic 3 Multispectral',
-        'DJI Matrice 3D', 'DJI Matrice 30']
-    # The Matrice 3TD and 30T wait for their IR payload codes.
-    assert [name for name in enterprise if registry.coming_soon(name)] == [
-        'DJI Matrice 3TD', 'DJI Matrice 30T']
+        'DJI Matrice 3D', 'DJI Matrice 3TD', 'DJI Matrice 30', 'DJI Matrice 30T']
+    assert not any(registry.coming_soon(name) for name in enterprise)
     # Consumer drones are all released; unknown names are not "coming soon".
     assert not any(registry.coming_soon(name) for name in registry.names()
                    if registry.get(name).category == 'consumer')

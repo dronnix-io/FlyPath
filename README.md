@@ -37,7 +37,7 @@ Follow FlyPath updates on [X (@SalarDrones)](https://x.com/SalarDrones) and [Lin
 ## What FlyPath does
 
 - **Five mission types:** 2D Mapping, Oblique Mapping, Corridor Mapping, Orbit (3D Model) and Panorama.
-- **Consumer and enterprise drones:** DJI Fly drones such as the Mini 4 Pro, and with DJI Pilot 2 the DJI Matrice 4 series, the Matrice 3D, the Matrice 30 and the Mavic 3 Enterprise series.
+- **Consumer and enterprise drones:** DJI Fly drones such as the Mini 4 Pro, and with DJI Pilot 2 the DJI Matrice 4 series, the Matrice 3D and 3TD, the Matrice 30 and 30T, and the Mavic 3 Enterprise series.
 - **Plans with your GIS data:** draw an area, or use any polygon or line layer or a QGIS selection.
 - **Shows the real route:** a live preview with flight time, distance, photos, waypoints and batteries.
 - **Handles big jobs:** splits a survey into several flights by battery and waypoint limit.
@@ -215,7 +215,7 @@ Tick **Enable splitting** under Mission Splitting. FlyPath divides the mission i
 
 ## Enterprise drones (DJI Pilot 2)
 
-FlyPath plans missions for enterprise drones flown with **DJI Pilot 2**: the **DJI Matrice 4E**, **4T**, **4D** and **4TD**, **Matrice 3D**, **Matrice 30**, and **Mavic 3E**, **3T** and **3M** (Mavic 3 Multispectral). Their missions were checked in DJI Pilot 2 on a **DJI RC Plus 2**. The **Matrice 3TD** and **30T** are listed as *Coming soon* in the Drone list.
+FlyPath plans missions for enterprise drones flown with **DJI Pilot 2**: the **DJI Matrice 4E**, **4T**, **4D** and **4TD**, **Matrice 3D** and **3TD**, **Matrice 30** and **30T**, and **Mavic 3E**, **3T** and **3M** (Mavic 3 Multispectral). Their missions were checked in DJI Pilot 2 on a **DJI RC Plus 2**.
 
 ### Choose the platform and mode
 
@@ -223,7 +223,7 @@ Under Mission Setup, set **Platform** to **Enterprise** and pick the drone. Next
 
 ![The FlyPath panel with Platform set to Enterprise, the Matrice 4E selected and Mode set to System](docs/images/enterprise_platform_mode.png)
 
-On the thermal drones (**Matrice 4T**, **4TD** and **Mavic 3T**), **Sensor** chooses the camera: **Wide**, **IR** (thermal) or **Wide + IR**. It sets the GSD, the line spacing, the top speed and the photos Pilot 2 saves. Wide plans with the 12 MP photos Pilot 2 maps with (GSD 3.56 cm/px at 100 m on the Matrice 4T and 4TD, 3.52 cm/px on the Mavic 3T). Wide + IR plans by the thermal camera, which sees less, so both keep their overlap. On the **Mavic 3M**, Sensor chooses **RGB** or **RGB + Multispectral**, which plans by the 5 MP band cameras (GSD 4.62 cm/px at 100 m, up to 5.8 m/s). The combined options are offered in System mode only (see [Waypoint mode](#waypoint-mode)). System routes were checked against the routes Pilot 2 lays out itself on the RC Plus 2, and their lines match. The **Matrice 4D** and **4TD** are the DJI Dock 3 aircraft and the **Matrice 3D** a DJI Dock 2 aircraft. The Matrice 4D, Matrice 3D, Mavic 3E and Mavic 3M RGB plan like the Matrice 4E (GSD 2.69 cm/px at 100 m).
+On the thermal drones (**Matrice 4T**, **4TD**, **3TD**, **30T** and **Mavic 3T**), **Sensor** chooses the camera: **Wide**, **IR** (thermal) or **Wide + IR**. It sets the GSD, the line spacing, the top speed and the photos Pilot 2 saves. Wide plans with the 12 MP photos Pilot 2 maps with (GSD 3.56 cm/px at 100 m on the Matrice 4T, 4TD and 30T, 3.52 cm/px on the Mavic 3T and Matrice 3TD). Wide + IR plans by the thermal camera, which sees less, so both keep their overlap. On the **Mavic 3M**, Sensor chooses **RGB** or **RGB + Multispectral**, which plans by the 5 MP band cameras (GSD 4.62 cm/px at 100 m, up to 5.8 m/s). The combined options are offered in System mode only (see [Waypoint mode](#waypoint-mode)). System routes were checked against the routes Pilot 2 lays out itself on the RC Plus 2, and their lines match. The **Matrice 4D** and **4TD** are the DJI Dock 3 aircraft and the **Matrice 3D** and **3TD** the DJI Dock 2 aircraft. The Matrice 4D, Matrice 3D, Mavic 3E and Mavic 3M RGB plan like the Matrice 4E (GSD 2.69 cm/px at 100 m).
 
 | Mode | What Pilot 2 does | Mission types |
 |---|---|---|
@@ -267,7 +267,7 @@ Under **Export Mission**, set **Destination** to **Send to DJI RC Plus (Pilot 2)
 
 **Save to computer** works too: copy the KMZ to the controller yourself and import it in Pilot 2.
 
-FlyPath looks for a DJI RC Plus or a DJI RC Pro Enterprise (the controller of the Mavic 3 Enterprise series and the Matrice 3D). Only the DJI RC Plus 2 has been tested; if FlyPath does not find your controller, use Save to computer.
+FlyPath looks for a DJI RC Plus or a DJI RC Pro Enterprise (the controller of the Mavic 3 Enterprise series and the Matrice 3D and 3TD). Only the DJI RC Plus 2 has been tested; if FlyPath does not find your controller, use Save to computer.
 
 ---
 
@@ -479,11 +479,12 @@ Not connected yet? The tab explains what an account adds and links to [flypath.i
 | DJI Matrice 4D (DJI Pilot 2) | System and Waypoint missions checked in DJI Pilot 2 on the DJI RC Plus 2; flight reports wanted |
 | DJI Matrice 4TD (DJI Pilot 2) | Checked in DJI Pilot 2 on the DJI RC Plus 2: System missions for Wide, IR and Wide + IR, Waypoint missions for Wide and IR; flight reports wanted |
 | DJI Matrice 3D (DJI Pilot 2) | System and Waypoint missions checked in DJI Pilot 2 on the DJI RC Plus 2; flight reports wanted |
+| DJI Matrice 3TD (DJI Pilot 2) | Checked in DJI Pilot 2 on the DJI RC Plus 2: System and Waypoint missions for Wide; IR and Wide + IR lines match the routes Pilot 2 lays out itself; flight reports wanted |
 | DJI Matrice 30 (DJI Pilot 2) | System and Waypoint missions checked in DJI Pilot 2 on the DJI RC Plus 2; flight reports wanted |
+| DJI Matrice 30T (DJI Pilot 2) | Checked in DJI Pilot 2 on the DJI RC Plus 2: System and Waypoint missions for Wide; IR and Wide + IR lines match the routes Pilot 2 lays out itself; flight reports wanted |
 | DJI Mavic 3E (DJI Pilot 2) | System and Waypoint missions checked in DJI Pilot 2 on the DJI RC Plus 2; flight reports wanted |
 | DJI Mavic 3T (DJI Pilot 2) | Checked in DJI Pilot 2 on the DJI RC Plus 2: System missions for Wide, IR and Wide + IR, Waypoint missions for Wide and IR; flight reports wanted |
 | DJI Mavic 3M (DJI Pilot 2) | Checked in DJI Pilot 2 on the DJI RC Plus 2: System missions for RGB and RGB + Multispectral, Waypoint missions for RGB; flight reports wanted |
-| DJI Matrice 3TD, 30T | Coming soon |
 
 > The DJI Mini 3 and Mini 3 Pro have no waypoint missions in DJI Fly, so they are not supported. Of the Mavic 3 family the Mavic 3 Classic and Mavic 3 Pro are supported. On the Air 3, Air 3S, Mavic 3 Pro and Mavic 4 Pro, select the wide (main Hasselblad) camera for mapping. The Mavic 3 Classic and Mavic 3 Pro pair with a DJI RC, RC-N1 or RC Pro: use Save to computer if Send to DJI RC does not find the controller.
 
