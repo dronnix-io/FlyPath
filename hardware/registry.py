@@ -15,8 +15,10 @@ import json
 
 from .models import Camera, Drone
 try:
+    from ..flypath_engine.flight_accounting import waypoint_motion
     from ..flypath_engine.profiles import load_drone_profiles
 except ImportError:  # standalone tests import hardware as a top-level package
+    from flypath_engine.flight_accounting import waypoint_motion
     from flypath_engine.profiles import load_drone_profiles
 
 _VALID_CATEGORIES = ('consumer', 'enterprise')
@@ -83,6 +85,7 @@ def _build(name, entry):
                          if 'signal_range_km' in aircraft else None),
         website_code=entry.get('website_code') or None,
         sensors=sensors,
+        waypoint_motion=waypoint_motion(aircraft),
     )
 
 
@@ -146,7 +149,9 @@ def withdrawn_reason(name):
 
 # Enterprise drones released in this plugin version. The others are listed
 # as Coming soon and cannot be chosen; their profiles stay in the engine.
-RELEASED_ENTERPRISE = ('DJI Matrice 4E', 'DJI Matrice 4T')
+RELEASED_ENTERPRISE = ('DJI Matrice 4E', 'DJI Matrice 4T', 'DJI Matrice 4D', 'DJI Matrice 4TD',
+                       'DJI Mavic 3E', 'DJI Mavic 3T', 'DJI Mavic 3 Multispectral',
+                       'DJI Matrice 3D', 'DJI Matrice 3TD', 'DJI Matrice 30', 'DJI Matrice 30T')
 
 
 def coming_soon(name):

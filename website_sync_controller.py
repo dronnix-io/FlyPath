@@ -731,7 +731,7 @@ class WebsiteSyncLifecycleMixin:
             '_setting_split', '_loading_mission', '_survey_area_layer_id',
             '_break_layer_id', '_corridor_band_layer_id', '_takeoff_layer_id',
             '_contour_layer_id', '_corridor_breaks', '_live_statistics',
-            '_current_kind',
+            '_current_kind', '_sensor_choice',
         )
         state_names += tuple(name for name in self.__dict__
                              if name.startswith(('_survey_', '_preview_', '_live_', '_orbit_', '_oblique_',
@@ -1029,8 +1029,17 @@ class WebsiteSyncLifecycleMixin:
             # The aircraft profile itself describes the default camera.
             sensor = sensors[0]
         sensor_unknown = len(sensors) > 1 and sensor is None
-        if sensor is not None:
-            self._select_sensor(sensor.name)
+        sensor_change = None
+        if sensor is not None and len(sensors) > 1:
+            # The mission's sensor becomes the pilot's choice. Waypoint mode
+            # leaves out the combined options: Wide + IR flies as IR (the same
+            # thermal camera) and RGB + Multispectral as RGB.
+            self._sensor_choice = sensor.name
+            if not self._select_sensor(sensor.name):
+                self._sync_sensor_buttons()
+                flown = registry.get(drone_name).sensor_by_name(self._sensor_name()).name
+                if flown != sensor.name:
+                    sensor_change = 'sensor in Waypoint mode: %s -> %s' % (sensor.name, flown)
         (self.captureFullRadio if capture == 'full'
          else self.captureSemiRadio).setChecked(True)
         if settings.get('flight_path', 'curved') in ('curved', 'straight'):
@@ -1045,7 +1054,7 @@ class WebsiteSyncLifecycleMixin:
         # website allows but this plugin does not lands at the nearest one it
         # can fly. Every such change is collected and reported, so the pilot is
         # never handed a plan quietly different from the one on the website.
-        adjusted = []
+        adjusted = [sensor_change] if sensor_change else []
         fields = [('altitude', self.altitudeSpin, settings.get('altitude')),
                   # Older System AGL saves included the unused ALT offset.
                   ('launch offset', self.launchOffsetSpin,
