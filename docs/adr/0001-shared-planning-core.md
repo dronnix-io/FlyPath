@@ -9,7 +9,7 @@ A separate calculation service, Rust binaries, browser Python, and permanent
 independent Python/JavaScript engines are rejected. The browser sends planning
 inputs to the existing Django application and renders its returned result.
 
-The package must not depend on QGIS, Django, browser state, persistence, or KMZ
+The package must not depend on QGIS, Django, browser state, or persistence. The engine owns KMZ
 serialization. It has a versioned JSON-compatible contract and versioned drone
 profiles. The core has its own repository and releases; Django installs a
 release and the QGIS ZIP vendors that exact release as source.
@@ -26,7 +26,7 @@ photo actions, and the full versioned `plan_2d` result remain to be migrated.
 
 The shared core owns coordinate normalization, route geometry and ordering,
 flight splits, photo actions, stopping times, measurements, and estimates.
-Website and plugin adapters own UI, map drawing, persistence, sync, and KMZ XML
+Website and plugin adapters own UI, map drawing, persistence, sync, and file delivery. The engine owns XML
 serialization. Exporters serialize core decisions without recalculating them.
 
 The QGIS package must install without a terminal, compiler, or dependency

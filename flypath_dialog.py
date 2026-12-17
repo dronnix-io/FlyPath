@@ -114,6 +114,7 @@ from .grid_planner import (
 )
 from .flypath_engine.route import split_by_waypoint_count, split_waypoints
 from .flypath_engine.statistics import mission_statistics
+from .flypath_engine.wpml import system_route
 from .flypath_engine.flight_accounting import WAYPOINT_ACCELERATION_M_S2, waypoint_point_seconds
 from .corridor_planner import generate_corridor_route
 from .corridor_geometry import compute_pass_offsets
@@ -4183,32 +4184,8 @@ class FlyPathDialog(SurveyLifecycleMixin, WebsiteSyncLifecycleMixin, OrbitMixin,
         )
 
     def _dji_route(self):
-        """The engine's DJI Pilot 2 values for the KMZ of an enterprise System
-        route (area or linear), or None for any other plan."""
-        result = self._planning.result
-        operation = (result or {}).get('operation')
-        if operation not in ('plan_enterprise_area', 'plan_enterprise_strip',
-                             'plan_enterprise_oblique'):
-            return None
-        route = result['dji_route']
-        values = {'direction_deg': route.get('direction_deg'),
-                  'shoot_interval_s': result['capture'].get('shoot_interval_s'),
-                  'shot_spacing_m': result['capture']['shot_spacing_m'],
-                  'distance_m': route['distance_m'],
-                  'duration_s': route['duration_s'],
-                  'takeoff_reference': route.get('takeoff_reference')}
-        if operation == 'plan_enterprise_oblique':
-            # Smart Oblique: each point's speed and the gimbal views it flies
-            # to the next point; a line end stops the views.
-            values['gimbal_pitch_deg'] = route['gimbal_pitch_deg']
-            values['oblique_points'] = [
-                {'position': (row['position']['longitude_deg'], row['position']['latitude_deg']),
-                 'speed_m_s': row['speed_m_s'],
-                 'views': [(view['pitch_deg'], view['yaw_deg'], view['stay_s'])
-                           for view in row['oblique_views'] or ()],
-                 'line_end': 'survey_strip_end' in row['roles']}
-                for row in result['route']['waypoints']]
-        return values
+        """The engine's DJI Pilot 2 values for the current enterprise route."""
+        return system_route(self._planning.result)
 
     def _corridor_request_from_ui(self):
         drone = self._selected_drone()

@@ -565,11 +565,11 @@ FlyPath/
 ├── survey_controller.py        # Survey area drawing, layers and selection
 ├── orbit_controller.py         # Orbit (3D Model) circle, rings and controls
 ├── planning_adapter.py         # Requests to and results from the planning engine
-├── flypath_engine/             # Planning engine (fetched by tools/vendor_engine.py)
+├── flypath_engine/             # Planning and WPML engine (fetched by tools/vendor_engine.py)
 ├── terrain.py                  # Terrain follow heights
 ├── takeoff_zone.py, contours.py
 ├── preview_layers.py           # Map preview layers
-├── mission_export.py, wpml/    # DJI WPML KMZ writing
+├── mission_export.py, wpml/    # KMZ preparation and atomic saves
 ├── controller_storage.py       # Finding and writing missions on the DJI RC
 ├── flypath_library.py          # My missions tab
 ├── website_sync_controller.py  # Saving to and opening from flypath.io
