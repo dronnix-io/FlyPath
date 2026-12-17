@@ -1029,17 +1029,21 @@ class WebsiteSyncLifecycleMixin:
             # The aircraft profile itself describes the default camera.
             sensor = sensors[0]
         sensor_unknown = len(sensors) > 1 and sensor is None
-        sensor_change = None
+        sensor_note = ''
         if sensor is not None and len(sensors) > 1:
-            # The mission's sensor becomes the pilot's choice. Waypoint mode
-            # leaves out the combined options: Wide + IR flies as IR (the same
-            # thermal camera) and RGB + Multispectral as RGB.
+            # The mission's sensor becomes the pilot's choice. Where Waypoint
+            # mode shoots with one camera, a combined option flies as its
+            # single camera: Wide + IR as IR on the Mavic 3T (the same thermal
+            # camera), RGB + Multispectral as RGB.
             self._sensor_choice = sensor.name
             if not self._select_sensor(sensor.name):
                 self._sync_sensor_buttons()
                 flown = registry.get(drone_name).sensor_by_name(self._sensor_name()).name
                 if flown != sensor.name:
-                    sensor_change = 'sensor in Waypoint mode: %s -> %s' % (sensor.name, flown)
+                    sensor_note = ('In Waypoint mode the %s captures with one camera, so '
+                                   'this mission\'s sensor changed: %s -> %s. Choose '
+                                   'Regenerate on Map before saving or exporting.'
+                                   % (drone_name, sensor.name, flown))
         (self.captureFullRadio if capture == 'full'
          else self.captureSemiRadio).setChecked(True)
         if settings.get('flight_path', 'curved') in ('curved', 'straight'):
@@ -1054,7 +1058,7 @@ class WebsiteSyncLifecycleMixin:
         # website allows but this plugin does not lands at the nearest one it
         # can fly. Every such change is collected and reported, so the pilot is
         # never handed a plan quietly different from the one on the website.
-        adjusted = [sensor_change] if sensor_change else []
+        adjusted = []
         fields = [('altitude', self.altitudeSpin, settings.get('altitude')),
                   # Older System AGL saves included the unused ALT offset.
                   ('launch offset', self.launchOffsetSpin,
@@ -1186,7 +1190,9 @@ class WebsiteSyncLifecycleMixin:
             recovery_note =('This saved route does not record which %s sensor it '
                              'used. Check the Sensor, then choose Regenerate on Map '
                              'before saving or exporting.' % drone_name)
-        if adjusted or sensor_unknown:
+        if sensor_note:
+            recovery_note = (recovery_note + '\n\n' + sensor_note) if recovery_note else sensor_note
+        if adjusted or sensor_unknown or sensor_note:
             self._planning.require_regeneration()
             self.previewBtn.setText('Regenerate on Map')
         if orbit:

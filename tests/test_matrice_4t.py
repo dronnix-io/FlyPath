@@ -126,10 +126,14 @@ def test_matrice_4t_plans_and_reopens_with_its_sensor():
             for shown in ('Wide + IR', 'Wide'):
                 planner.entSystemRadio.setChecked(True)
                 assert planner._select_sensor(shown)
-                adjusted, _note = planner._apply_website_mission(payload)
+                adjusted, note = planner._apply_website_mission(payload)
                 assert planner.entWaypointRadio.isChecked()
                 assert planner._sensor_name() == 'IR', shown
-                assert adjusted == ['sensor in Waypoint mode: Wide + IR -> IR']
+                # Not an out-of-range value: the pilot is told why and what to do.
+                assert adjusted == []
+                assert 'DJI Mavic 3T captures with one camera' in note
+                assert 'Wide + IR -> IR' in note
+                assert 'Regenerate on Map before saving or exporting' in note
                 assert planner._planning.export_issue() == 'regeneration_required'
             planner.entSystemRadio.setChecked(True)
             assert planner._sensor_name() == 'Wide + IR'

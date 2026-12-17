@@ -89,9 +89,13 @@ def test_mavic_3m_waypoint_flies_rgb():
             payload = dict(payload, planning_request=None, planning_result=None)
             payload['settings'] = dict(payload['settings'], sensor_code='mavic3m-rgb-ms')
             planner.entSystemRadio.setChecked(True)
-            adjusted, _note = planner._apply_website_mission(payload)
+            adjusted, note = planner._apply_website_mission(payload)
             assert planner.entWaypointRadio.isChecked()
-            assert adjusted == ['sensor in Waypoint mode: RGB + Multispectral -> RGB']
+            # Not an out-of-range value: the pilot is told why and what to do.
+            assert adjusted == []
+            assert 'captures with one camera' in note
+            assert 'RGB + Multispectral -> RGB' in note
+            assert 'Regenerate on Map before saving or exporting' in note
             assert planner._planning.export_issue() == 'regeneration_required'
             planner.entSystemRadio.setChecked(True)
             assert planner._sensor_name() == 'RGB + Multispectral'

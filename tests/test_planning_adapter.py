@@ -114,7 +114,8 @@ def test_sparse_corridor_provenance_preserves_saved_route(terrain):
 
 
 @pytest.mark.parametrize('pattern,nadir', [('fast', True), ('fast', False), ('full', True), ('full', False)])
-@pytest.mark.parametrize('engine_version', ['1.4.0', '1.4.1', '2.0.0', '2.1.0', '2.2.0', '2.3.0'])
+@pytest.mark.parametrize('engine_version', ['1.4.0', '1.4.1', '2.0.0', '2.1.0', '2.2.0', '2.3.0',
+                                            '2.4.0', '2.4.1', '2.5.0', '2.5.1'])
 def test_oblique_sync_provenance_keeps_passes_and_rejects_changed_settings(pattern, nadir, engine_version):
     from FlyPath.flypath_sync import validate_mission, FlypathSyncError
 
@@ -122,7 +123,8 @@ def test_oblique_sync_provenance_keeps_passes_and_rejects_changed_settings(patte
     planned.pop('cross_hatch')
     planned.update(operation='plan_oblique', mapping_style='oblique', pattern=pattern,
                    gimbal_pitch_deg=-45, include_nadir=nadir)
-    planned['contract_version'] = 2 if engine_version in ('2.0.0', '2.1.0', '2.2.0', '2.3.0') else 1
+    # A saved oblique mission from every release reloads, 2.5.0 included.
+    planned['contract_version'] = 2 if engine_version.startswith('2.') else 1
     result = planning_adapter.plan(planned, engine_version=engine_version)
     mission = {
         'drone_model': 'mini3pro',
