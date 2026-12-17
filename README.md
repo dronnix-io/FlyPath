@@ -251,7 +251,9 @@ FlyPath refuses a System route it cannot make safe, with a message that says wha
 
 Every mission type, including Orbit and Panorama, written the way Pilot 2 saves its own waypoint missions, so Pilot 2 imports it unchanged. A mission takes up to 2,000 waypoints; **Max Waypoints** starts at 500 and splits larger ones into several missions.
 
-In Waypoint mode the **Matrice 4T**, **4TD**, **3TD** and **30T** offer **Wide**, **IR** and **Wide + IR**, as Pilot 2 does: on the RC Plus 2 it saves their Waypoint routes with both cameras selected. The **Mavic 3T** captures with one camera there, since Pilot 2 offers Wide or IR only, so a Wide + IR choice switches to IR (the same thermal spacing) and comes back in System mode. The Mavic 3M flies **RGB**. A Waypoint mission saved on flypath.io with a sensor its drone cannot fly in Waypoint mode opens with the single camera and must be generated again.
+The flight time follows how Pilot 2 times each drone. The Matrice 30 and 30T, and the Matrice 4D and 4TD, speed up and brake more slowly and take longer at each photo point; FlyPath counts this, and their Waypoint missions came within about 1 % of Pilot 2's time on the RC Plus 2.
+
+In Waypoint mode the **Matrice 4T**, **4TD**, **3TD** and **30T** offer **Wide**, **IR** and **Wide + IR**, as Pilot 2 does: on the RC Plus 2 it saves their Waypoint routes with both cameras selected. The **Mavic 3T** captures with one camera there, since Pilot 2 offers Wide or IR only, so a Wide + IR choice switches to IR (the same thermal spacing) and comes back in System mode. The Mavic 3M flies **RGB**. A Waypoint mission saved on flypath.io with a sensor its drone cannot fly in Waypoint mode opens with the single camera, says what changed (for example Wide + IR -> IR), and must be generated again before you save or export it.
 
 > **Help us test Wide + IR in Waypoint mode.** We do not have these drones, so we could not test this in flight ourselves. If you fly a Matrice thermal drone, plan a short Waypoint mission with **Wide + IR** and fly it. On a Mavic 3T, plan it with **IR** and set Pilot 2's photo storage in the camera view to save both the visible and the thermal photo. Then check the SD card for both photos at each point and [open an issue](https://github.com/dronnix-io/FlyPath/issues) with the drone, its firmware and Pilot 2 versions, and what you found, so we can correct FlyPath.
 
@@ -547,6 +549,8 @@ Go to **Plugins > FlyPath > FlyPath**, or click the FlyPath icon in the toolbar.
 - Tested on Windows 10 / 11 and Linux. macOS is planned.
 - Sending to the RC needs a DJI RC2 over USB, with one existing DJI Fly mission for each flight you send. Sending to the DJI RC Plus copies the mission to its Download folder; import it in DJI Pilot 2.
 - AGL (terrain follow) System routes write WGS84 heights, converted from the DEM's sea-level heights. Fly your first AGL mission over open ground and check the heights Pilot 2 shows.
+- Enterprise Waypoint missions with photo points 15 to 20 m apart (thermal missions, for example) on the Matrice 4E and 4T, Mavic 3E and 3T, and Matrice 3D and 3TD can take 3 to 7 % longer in Pilot 2 than FlyPath shows. Allow for it when you plan batteries.
+- The Matrice 4D and 4TD, Matrice 3D and 3TD, Matrice 30 and 30T, and Mavic 3E, 3T and 3M can be saved to flypath.io once the website adds them. Until then, export them as a KMZ or send them to the RC Plus.
 - Terrain follow uses a bare-earth elevation model of about 30 m, so it does not see trees or buildings. Heights are measured from takeoff at the first waypoint of each flight.
 - Oblique terrain follow works out where the camera looks at takeoff level, so on steep slopes the photo centres move a little. Oblique and Panorama missions with Terrain Follow cannot be saved to flypath.io yet; terrain-following Orbit missions can.
 - Panorama terrain follow sets a height at each point only, so the drone climbs or descends in a straight line between points. Over a ridge between two points, keep a safe altitude.
@@ -579,11 +583,11 @@ FlyPath/
 ├── survey_controller.py        # Survey area drawing, layers and selection
 ├── orbit_controller.py         # Orbit (3D Model) circle, rings and controls
 ├── planning_adapter.py         # Requests to and results from the planning engine
-├── flypath_engine/             # Planning and WPML engine (fetched by tools/vendor_engine.py)
+├── flypath_engine/             # Planning engine and KMZ writer (fetched by tools/vendor_engine.py)
 ├── terrain.py                  # Terrain follow heights
 ├── takeoff_zone.py, contours.py
 ├── preview_layers.py           # Map preview layers
-├── mission_export.py, wpml/    # KMZ preparation and atomic saves
+├── mission_export.py, wpml/    # Mission export through the engine and atomic saves
 ├── controller_storage.py       # Finding and writing missions on the DJI RC
 ├── flypath_library.py          # My missions tab
 ├── website_sync_controller.py  # Saving to and opening from flypath.io
@@ -599,6 +603,8 @@ FlyPath/
 ## License
 
 FlyPath is licensed under the **GNU General Public License v3.0**. See [LICENSE](LICENSE).
+
+The planning engine bundled in the plugin ([flypath_engine](https://github.com/dronnix-io/flypath_engine)) is Apache 2.0, except its KMZ writer (`flypath_engine/wpml`), which stays GPL v3 like the plugin it came from.
 
 ---
 
