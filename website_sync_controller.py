@@ -401,12 +401,6 @@ class WebsiteSyncLifecycleMixin:
         # pairs. The area and settings it saves regenerate the route correctly
         # there; if the drawn route on the website matters, push turn points.
         waypoints = list(self._waypoints or [])
-        for label, points in (('survey area', area), ('waypoints', waypoints)):
-            if len(points) > flypath_sync.MAX_MISSION_POINTS:
-                raise FlypathSyncError(
-                    'This mission has %d %s; FlyPath accepts at most %d. Use '
-                    'semi-automatic capture, or a smaller area, to send it.'
-                    % (len(points), label, flypath_sync.MAX_MISSION_POINTS))
         payload = {
             'name': name,
             'drone_model': drone.website_code,
@@ -419,6 +413,15 @@ class WebsiteSyncLifecycleMixin:
         if self._planning.request and self._planning.result:
             payload['planning_request'] = self._planning.request
             payload['planning_result'] = self._planning.result
+        for label, points in (('survey area', area), ('waypoints', waypoints)):
+            limit = (flypath_sync.MAX_LARGE_ROUTE_WAYPOINTS
+                     if label == 'waypoints' and flypath_sync.allows_large_waypoint_route(payload)
+                     else flypath_sync.MAX_MISSION_POINTS)
+            if len(points) > limit:
+                raise FlypathSyncError(
+                    'This mission has %d %s; FlyPath accepts at most %d for this route. '
+                    'Enable splitting or use a smaller area to send it.'
+                    % (len(points), label, limit))
         return payload
 
     def _website_settings(self):

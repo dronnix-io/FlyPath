@@ -54,6 +54,33 @@ def test_plan_result_drives_flights_and_actions():
     ]
 
 
+def test_large_enterprise_waypoint_route_splits_for_battery_and_waypoint_limits():
+    area = {
+        'exterior': [
+            {'latitude_deg': lat, 'longitude_deg': lon}
+            for lon, lat in [(-114, 51), (-114, 51.01),
+                             (-113.99, 51.01), (-113.99, 51)]
+        ],
+        'holes': [],
+    }
+    wide_limit = request(survey_area=area, drone_profile_id='matrice4e',
+                         altitude_m=60, max_waypoints_per_flight=2000)
+    result = planning_adapter.plan(wide_limit)
+    assert len(result['route']['waypoints']) > 2000
+    # More than the two flights required by the waypoint cap: battery time
+    # also forces splits while Minimum Flights stays at one.
+    assert len(result['flights']) > 2
+    assert result['validation']['export_allowed']
+    assert all(flight['waypoint_count'] <= 2000 for flight in result['flights'])
+
+    lower_limit = request(survey_area=area, drone_profile_id='matrice4e',
+                          altitude_m=60, max_waypoints_per_flight=200)
+    limited = planning_adapter.plan(lower_limit)
+    assert limited['validation']['export_allowed']
+    assert len(limited['flights']) > len(result['flights'])
+    assert all(flight['waypoint_count'] <= 200 for flight in limited['flights'])
+
+
 def test_locations_survive_the_adapter_request():
     locations = {'shared': {
         'launch': {'latitude_deg': 51, 'longitude_deg': -114},

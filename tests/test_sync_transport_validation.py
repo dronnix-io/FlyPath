@@ -138,6 +138,71 @@ class TransportValidation(unittest.TestCase):
         sync.validate_mission({'project_id': None})
         sync.validate_mission({'project_id': 2})
 
+    def test_large_waypoint_routes_require_engine_flights_and_waypoint_mode(self):
+        points = [[51, -114]] * 2001
+        mission = {'polygon': [[51, -114]] * 3, 'waypoints': points,
+                   'settings': {'enterprise_mode': 'waypoint', 'capture_mode': 'full'},
+                   'planning_request': {'operation': 'plan_2d'},
+                   'planning_result': {'route': {'waypoints': [{}] * len(points)},
+                                       'flights': [
+                                           {'route_start_waypoint_index': 0, 'route_end_waypoint_index': 1000},
+                                           {'route_start_waypoint_index': 1000, 'route_end_waypoint_index': 2000}]}}
+        sync.validate_mission(mission)
+        self.assertTrue(sync.allows_large_waypoint_route(mission))
+        sent = []
+        def answer(request, timeout=None):
+            sent.append(timeout)
+            return Response(b'{"ok":true,"id":1,"revision":1}')
+        with patch.object(sync._opener, 'open', side_effect=answer):
+            sync.push_mission(BASE, TOKEN, mission)
+            sync.update_mission(BASE, TOKEN, 1, 1, mission)
+        self.assertEqual(sent, [sync.TIMEOUT_S, sync.MISSION_DETAIL_TIMEOUT_S,
+                                sync.TIMEOUT_S, sync.MISSION_DETAIL_TIMEOUT_S])
+        maximum = {**mission, 'waypoints': [[51, -114]] * sync.MAX_LARGE_ROUTE_WAYPOINTS,
+                   'planning_result': {'route': {'waypoints': [{}] * sync.MAX_LARGE_ROUTE_WAYPOINTS},
+                                       'flights': [
+                                           {'route_start_waypoint_index': start,
+                                            'route_end_waypoint_index': min(start + 1999, 7960)}
+                                           for start in (0, 1999, 3998, 5997)]}}
+        sync.validate_mission(maximum)
+        for changed in (
+                {'settings': {'capture_mode': 'full'}},
+                {'settings': {'enterprise_mode': 'system', 'capture_mode': 'full'}},
+                {'planning_request': None}, {'planning_result': None},
+                {'planning_result': {'route': {'waypoints': [{}] * len(points)},
+                                     'flights': [{'route_start_waypoint_index': 0,
+                                                  'route_end_waypoint_index': 2000}]}},
+                {'planning_result': {'route': {'waypoints': [{}] * len(points)},
+                                     'flights': [{'route_start_waypoint_index': 0,
+                                                  'route_end_waypoint_index': 1000},
+                                                 {'route_start_waypoint_index': 999,
+                                                  'route_end_waypoint_index': 2000}]}},
+                {'planning_result': {'route': {'waypoints': [{}] * len(points)},
+                                     'flights': [{'route_start_waypoint_index': 0,
+                                                  'route_end_waypoint_index': 999},
+                                                 {'route_start_waypoint_index': 1001,
+                                                  'route_end_waypoint_index': 2000}]}}):
+            with self.subTest(changed=changed.keys()), self.assertRaises(sync.FlypathSyncError):
+                sync.validate_mission({**mission, **changed})
+        for field in ('polygon', 'waypoints'):
+            with self.subTest(field=field), self.assertRaises(sync.FlypathSyncError):
+                sync.validate_mission({**mission, field: [[51, -114]] * 2001
+                                       if field == 'polygon' else [[51, -114]] * 7962})
+
+    def test_large_detail_reply_has_its_own_bound(self):
+        mission = {'polygon': [[51, -114]], 'waypoints': [], 'settings': {},
+                   'note': 'x' * (sync.MAX_RESPONSE_BYTES + 1)}
+        body = json.dumps({'ok': True, 'mission': mission}).encode()
+        with patch.object(sync._opener, 'open', return_value=Response(body)) as send:
+            self.assertEqual(sync.get_mission(BASE, TOKEN, 1), mission)
+            self.assertEqual(send.call_args.kwargs['timeout'], sync.MISSION_DETAIL_TIMEOUT_S)
+        with patch.object(sync._opener, 'open', return_value=Response(body)):
+            with self.assertRaises(sync.FlypathSyncError):
+                sync.list_missions(BASE, TOKEN)
+        with patch.object(sync._opener, 'open', return_value=Response(b'x' * (sync.MAX_MISSION_DETAIL_BYTES + 1))):
+            with self.assertRaises(sync.FlypathSyncError):
+                sync.get_mission(BASE, TOKEN, 1)
+
     def test_launch_offset_validation(self):
         sync.validate_mission({'settings': {}})
         for value in (-50, 0, 12.5, 50):

@@ -249,7 +249,7 @@ FlyPath refuses a System route it cannot make safe, with a message that says wha
 
 ### Waypoint mode
 
-Every mission type, including Orbit and Panorama, written the way Pilot 2 saves its own waypoint missions, so Pilot 2 imports it unchanged. A mission takes up to 2,000 waypoints; **Max Waypoints** starts at 500 and splits larger ones into several missions.
+Every mission type, including Orbit and Panorama, written the way Pilot 2 saves its own waypoint missions, so Pilot 2 imports it unchanged. **Max Waypoints** defaults to 2,000 per flight. With splitting enabled, the planner adds flights as needed for the waypoint limit and battery allowance.
 
 The flight time follows how Pilot 2 times each drone. The Matrice 30 and 30T, and the Matrice 4D and 4TD, speed up and brake more slowly and take longer at each photo point; FlyPath counts this, and their Waypoint missions came within about 1 % of Pilot 2's time on the RC Plus 2.
 
@@ -337,7 +337,7 @@ Only one area is active at a time. Corridor Mapping uses a **line** instead of a
 |---|---|
 | Enable splitting | Divide the mission into several flights |
 | Split Missions / Min Flights | The smallest number of flights. Corridor calls it **Min Flights** and splits the line into stretches |
-| Max Waypoints | The most waypoints in one flight. Starts at 100 for consumer drones (DJI Fly allows up to 200) and 500 for enterprise drones (up to 2,000) |
+| Max Waypoints | The most waypoints in one flight. Starts at 100 for consumer drones (DJI Fly allows up to 200) and 2,000 for enterprise drones (DJI Pilot 2) |
 | Cross-hatch | 2D only. Fly the grid again at 90° |
 | Reverse route | Start from the other end; in Orbit, fly counterclockwise |
 | Terrain follow | Keep the same height above the ground |
@@ -459,6 +459,8 @@ For 2D, Corridor, Oblique, and terrain-following Orbit missions, sync also carri
 Sync also carries **Same takeoff for all splits** as `settings.takeoff_reference`: `shared` uses the ground elevation at the first waypoint of the full flown route (after reversal) for every split, while `per_flight` uses the ground elevation at each flight's first waypoint. Older website missions without this field use `per_flight`; new local plugin missions still default to `shared`. The setting is sent for every syncable mission type, though it has no effect while terrain follow is off. The plugin advertises `takeoff-reference-v1` in `X-FlyPath-Sync-Capabilities` so the website can guard terrain-following missions against clients that cannot preserve this choice.
 
 Terrain-following Orbit missions sync with their saved route, `settings.terrain_follow`, launch offset, and takeoff reference. The plugin advertises `orbit-terrain-v1` in `X-FlyPath-Sync-Capabilities` so the website can guard these missions against older clients. Local export still needs an available elevation source to calculate terrain heights.
+
+Enterprise Waypoint missions with a saved engine request and result can sync routes of up to 7,961 waypoints when the engine splits them into multiple flights of at most 2,000 waypoints each. Survey polygons and other mission routes retain the 2,000-point sync limit. The plugin advertises `large-waypoint-routes-v1` in `X-FlyPath-Sync-Capabilities`. Mission detail downloads allow up to 8 MiB and a 60-second timeout; large uploads also use that timeout. Library and other replies retain the 2 MiB limit and 20-second timeout.
 
 Not connected yet? The tab explains what an account adds and links to [flypath.io/register](https://flypath.io/register/).
 

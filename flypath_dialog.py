@@ -437,7 +437,7 @@ _BATTERY_RESERVE = 0.30
 # whenever the platform changes: DJI Fly (consumer) caps a mission near 200,
 # DJI Pilot 2 (enterprise) at 2,000. User adjustable.
 _DEFAULT_MAX_WAYPOINTS = 100
-_DEFAULT_MAX_WAYPOINTS_ENTERPRISE = 500
+_DEFAULT_MAX_WAYPOINTS_ENTERPRISE = 2000
 # Most waypoints one mission may take: DJI Fly about 200, DJI Pilot 2
 # (enterprise drones) 2,000 (the engine's limits).
 _MAX_WAYPOINTS_CONSUMER = 200

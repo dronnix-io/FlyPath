@@ -31,21 +31,21 @@ import urllib.request
 
 DEFAULT_BASE_URL = 'https://flypath.io'
 
-# The website stores at most this many points per list (its own
-# MAX_MISSION_POINTS), so a longer route is refused here with a message that
-# says what to do, rather than as a flat "Invalid mission waypoints." from the
-# server.
 MAX_MISSION_POINTS = 2000
-# Two 2,000-point arrays at full float precision fit comfortably below 256 KiB.
+# Matches the shared engine's planning.MAX_ROUTE_WAYPOINTS. Keep this module
+# importable on its own, without loading the vendored planning engine.
+MAX_LARGE_ROUTE_WAYPOINTS = 7961
 # 2 MiB also accommodates thousands of metadata rows from the unpaginated list
 # API. Do not silently truncate that list; reject oversized replies explicitly.
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+MAX_MISSION_DETAIL_BYTES = 8 * 1024 * 1024
 MAX_ERROR_BYTES = 64 * 1024
 MAX_JSON_DEPTH = 32
 
 # The website controller runs these calls on a worker thread. The timeout still
 # bounds cleanup and how long the controls remain busy on a dead connection.
 TIMEOUT_S = 20
+MISSION_DETAIL_TIMEOUT_S = 60
 SYNC_API_VERSION = 1
 SYNC_VERSION_HEADER = 'X-FlyPath-Sync-Version'
 SYNC_CAPABILITIES_HEADER = 'X-FlyPath-Sync-Capabilities'
@@ -166,6 +166,39 @@ def get_mission(base_url, token, mission_id):
     return mission
 
 
+def allows_large_waypoint_route(mission):
+    """Whether a saved enterprise Waypoint route is split into valid flights."""
+    if not isinstance(mission, dict):
+        return False
+    settings = mission.get('settings')
+    if not isinstance(settings, dict) or settings.get('enterprise_mode') != 'waypoint':
+        return False
+    request = mission.get('planning_request')
+    result = mission.get('planning_result')
+    if not isinstance(request, dict) or not request or not isinstance(result, dict):
+        return False
+    route = result.get('route')
+    rows = route.get('waypoints') if isinstance(route, dict) else None
+    flights = result.get('flights')
+    points = mission.get('waypoints')
+    if (not isinstance(rows, list) or not isinstance(points, list)
+            or len(rows) != len(points) or not MAX_MISSION_POINTS < len(rows) <= MAX_LARGE_ROUTE_WAYPOINTS
+            or not isinstance(flights, list) or len(flights) < 2):
+        return False
+    previous_end = None
+    for flight in flights:
+        if not isinstance(flight, dict):
+            return False
+        start = flight.get('route_start_waypoint_index')
+        end = flight.get('route_end_waypoint_index')
+        if (type(start) is not int or type(end) is not int or not 0 <= start <= end < len(rows)
+                or end - start + 1 > MAX_MISSION_POINTS
+                or (previous_end is not None and start not in (previous_end, previous_end + 1))):
+            return False
+        previous_end = end
+    return flights[0]['route_start_waypoint_index'] == 0 and previous_end == len(rows) - 1
+
+
 def _validate_json(value, depth=0):
     if depth > MAX_JSON_DEPTH:
         raise ValueError('JSON nesting is too deep')
@@ -205,9 +238,11 @@ def validate_mission(mission):
         for key in ('planning_request', 'planning_result'):
             if mission.get(key) is not None and not isinstance(mission[key], dict):
                 raise ValueError()
+        large_route = allows_large_waypoint_route(mission)
         for key in ('polygon', 'waypoints'):
             points = mission.get(key, [])
-            if not isinstance(points, list) or len(points) > MAX_MISSION_POINTS:
+            limit = MAX_LARGE_ROUTE_WAYPOINTS if key == 'waypoints' and large_route else MAX_MISSION_POINTS
+            if not isinstance(points, list) or len(points) > limit:
                 raise ValueError()
             for point in points:
                 if not isinstance(point, list) or len(point) != 2:
@@ -435,7 +470,7 @@ def _call(base_url, token, path, data=None, method=None):
     headers = {'Authorization': 'Token %s' % token.strip(),
                'Accept': 'application/json',
                SYNC_VERSION_HEADER: str(SYNC_API_VERSION),
-               SYNC_CAPABILITIES_HEADER: 'launch-offset-v1,takeoff-reference-v1,orbit-terrain-v1'}
+               SYNC_CAPABILITIES_HEADER: 'launch-offset-v1,takeoff-reference-v1,orbit-terrain-v1,large-waypoint-routes-v1'}
     body = None
     if data is not None:
         try:
@@ -445,9 +480,12 @@ def _call(base_url, token, path, data=None, method=None):
         headers['Content-Type'] = 'application/json'
     request = urllib.request.Request(url, data=body, headers=headers,
                                      method=method or ('POST' if body else 'GET'))
+    detail = data is None and re.fullmatch(r'[1-9][0-9]*/', path) is not None
+    large_upload = data is not None and allows_large_waypoint_route(data)
     try:
-        with _opener.open(request, timeout=TIMEOUT_S) as response:
-            payload = _read_json(response, MAX_RESPONSE_BYTES)
+        timeout = MISSION_DETAIL_TIMEOUT_S if detail or large_upload else TIMEOUT_S
+        with _opener.open(request, timeout=timeout) as response:
+            payload = _read_json(response, MAX_MISSION_DETAIL_BYTES if detail else MAX_RESPONSE_BYTES)
             server_version = response.getheader(SYNC_VERSION_HEADER, '1')
     except urllib.error.HTTPError as exc:
         try:

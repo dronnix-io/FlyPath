@@ -43,6 +43,7 @@ def test_import_preserves_planner():
         with patch.object(module, 'QSettings'):
             planner.platformEnterpriseRadio.setChecked(True)
         assert planner.maxWaypointsSpin.maximum() == module._MAX_WAYPOINTS_ENTERPRISE
+        assert planner.maxWaypointsSpin.value() == 2000
         planner._apply_website_mission(mission)
         assert planner.platformConsumerRadio.isChecked()
         assert planner.maxWaypointsSpin.maximum() == module._MAX_WAYPOINTS_CONSUMER
